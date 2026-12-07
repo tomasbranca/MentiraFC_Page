@@ -138,5 +138,7 @@ export const reportError = (
     extra: {
       originalErrorType: getErrorType(error),
     },
+  }).catch((captureError: unknown) => {
+    console.warn("[Sentry]", captureError);
   });
 };

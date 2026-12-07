@@ -59,7 +59,7 @@ export function startWebVitalsTracking(): void {
     return;
   }
 
-  const navigationEntry = performance.getEntriesByType("navigation")[0] as
+  const navigationEntry = window.performance?.getEntriesByType?.("navigation")[0] as
     | PerformanceNavigationTiming
     | undefined;
   if (navigationEntry) {
@@ -153,8 +153,14 @@ export function startWebVitalsTracking(): void {
     }
   });
 
-  observer.observe({ type: "largest-contentful-paint", buffered: true });
-  observer.observe({ type: "paint", buffered: true });
-  observer.observe({ type: "layout-shift", buffered: true });
-  observer.observe({ type: "event", buffered: true });
+  const supportedTypes = PerformanceObserver.supportedEntryTypes;
+  for (const type of ["largest-contentful-paint", "paint", "layout-shift", "event"]) {
+    if (supportedTypes && !supportedTypes.includes(type)) continue;
+
+    try {
+      observer.observe({ type, buffered: true });
+    } catch {
+      // Some engines expose PerformanceObserver but reject individual options.
+    }
+  }
 }

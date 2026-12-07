@@ -1,21 +1,35 @@
+function getAbortReason(signal?: AbortSignal): unknown {
+  const reason = signal?.reason;
+  return reason === undefined ? new DOMException("La operación se canceló", "AbortError") : reason;
+}
+
+export function throwIfAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) throw getAbortReason(signal);
+}
+
 export async function withDeadline<T>(
   operation: (signal: AbortSignal) => Promise<T>,
   timeoutMs: number,
   label: string,
   parentSignal?: AbortSignal,
 ): Promise<T> {
-  parentSignal?.throwIfAborted();
+  throwIfAborted(parentSignal);
   const controller = new AbortController();
-  const abort = () => controller.abort(parentSignal?.reason);
+  let abortReason: unknown;
+  const stop = (reason: unknown) => {
+    abortReason = reason;
+    controller.abort(reason);
+  };
+  const abort = () => stop(getAbortReason(parentSignal));
   parentSignal?.addEventListener("abort", abort, { once: true });
 
   const timer = setTimeout(() => {
-    controller.abort(new DOMException(label, "TimeoutError"));
+    stop(new DOMException(label, "TimeoutError"));
   }, timeoutMs);
 
   let rejectOnAbort: () => void = () => {};
   const interrupted = new Promise<never>((_, reject) => {
-    rejectOnAbort = () => reject(controller.signal.reason);
+    rejectOnAbort = () => reject(abortReason);
     controller.signal.addEventListener("abort", rejectOnAbort, { once: true });
   });
 
@@ -23,7 +37,7 @@ export async function withDeadline<T>(
     return await Promise.race([
       interrupted,
       Promise.resolve().then(() => {
-        controller.signal.throwIfAborted();
+        throwIfAborted(controller.signal);
         return operation(controller.signal);
       }),
     ]);

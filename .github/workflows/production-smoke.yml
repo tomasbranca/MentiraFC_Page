@@ -1,0 +1,35 @@
+name: Production smoke
+
+on:
+  schedule:
+    - cron: "27 11 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  public-site:
+    name: Sitio público | ${{ matrix.browser }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
+    env:
+      BROWSER_ENGINE: ${{ matrix.browser }}
+      SMOKE_URL: https://mentirafc.com
+    steps:
+      - uses: actions/checkout@v6
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 10.34.1
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --dir web exec playwright-core install --with-deps "$BROWSER_ENGINE"
+      - run: pnpm --dir web test:smoke

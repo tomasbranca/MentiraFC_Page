@@ -39,6 +39,7 @@ describe("home.service", () => {
 
     expect(fetchSanityQueryMock).toHaveBeenCalledWith(HOME_CRITICAL_QUERY, {
       client: sanityFreshClient,
+      signal: expect.any(AbortSignal),
     });
     expect(data.latestGame?.state).toBe("por_jugar");
     expect(data.latestGame?.result).toBeNull();

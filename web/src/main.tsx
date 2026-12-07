@@ -12,11 +12,10 @@ import {
 import { queryKeys } from "./data/queryKeys";
 import { queryClient } from "./lib/queryClient";
 import { reloadForChunkError } from "./lib/lazyWithReload";
-import { withDeadline } from "./lib/withDeadline";
+import { throwIfAborted, withDeadline } from "./lib/withDeadline";
 import { reportError } from "./lib/errors/errorLogger";
 import { sortNews } from "./presentation/utils/news.utils";
-import { startWebVitalsTracking } from "./lib/performance/reportWebVitals";
-import { initSentry } from "./lib/errors/sentryClient";
+import { initSentry, isSentryConfigured } from "./lib/errors/sentryClient";
 import ScrollToTop from "./presentation/app/scrollToTop";
 import Loader from "./presentation/components/Loader/Loader";
 import ErrorBoundary from "./presentation/components/errors/ErrorBoundary";
@@ -42,9 +41,6 @@ const root = createRoot(rootElement);
 const EMPTY_INITIAL_DATA: InitialDataPayload = createEmptyInitialData();
 const SENTRY_IDLE_DELAY_MS = 5000;
 
-const isSentryConfigured = (): boolean =>
-  Boolean(import.meta.env.VITE_SENTRY_DSN?.trim());
-
 const initializeSentry = () => {
   void initSentry().catch((error: unknown) => {
     console.error("[Sentry]", error);
@@ -56,7 +52,7 @@ const scheduleSentryInit = () => {
 
   const scheduleIdleInit = () => {
     window.setTimeout(() => {
-      if ("requestIdleCallback" in window) {
+      if (typeof window.requestIdleCallback === "function") {
         window.requestIdleCallback(initializeSentry, { timeout: 5000 });
         return;
       }
@@ -248,7 +244,7 @@ async function hydrateRoute(pathname: string) {
     const initialData = await withDeadline(
       async (signal) => {
         const { getRouteInitialData } = await import("./data/getRouteInitialData");
-        signal.throwIfAborted();
+        throwIfAborted(signal);
         routeModuleLoaded = true;
         return getRouteInitialData(pathname, signal);
       },
@@ -282,6 +278,13 @@ async function hydrateRoute(pathname: string) {
   }
 }
 
-startWebVitalsTracking();
-scheduleSentryInit();
-void hydrateRoute(window.location.pathname);
+void hydrateRoute(window.location.pathname).catch((error: unknown) => {
+  console.error("[Startup]", error);
+});
+
+window.setTimeout(() => {
+  void import("./lib/performance/reportWebVitals")
+    .then(({ startWebVitalsTracking }) => startWebVitalsTracking())
+    .catch((error: unknown) => console.warn("[WebVitals]", error));
+  scheduleSentryInit();
+}, 0);

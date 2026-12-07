@@ -86,7 +86,9 @@ pnpm.cmd --dir web build
 pnpm.cmd --dir web check
 ```
 
-The browser resilience suite builds the web app locally and simulates its external services. Install Chromium once with `pnpm.cmd --dir web exec playwright-core install chromium`, then run `pnpm.cmd --dir web test:e2e`. Set `CHROMIUM_PATH` to use an installed Chromium. See the [initial load audit](docs/BOOTSTRAP_RESILIENCE.md).
+The browser resilience suite uses a local production build served over HTTPS with the CSP from `web/vercel.json`. With OpenSSL installed, download the browser engines with `pnpm.cmd --dir web exec playwright-core install chromium firefox webkit`, then run `pnpm.cmd --dir web test:e2e`. The command defaults to Chromium. Set `BROWSER_ENGINE` to `firefox` or `webkit` to run the same suite on another engine, or set `CHROMIUM_PATH` to use an installed Chromium. CI runs all three engines.
+
+Run `pnpm.cmd --dir web test:smoke` to verify that anonymous browsers render the home and news pages on `https://mentirafc.com`. The scheduled and manual Production smoke workflow runs this check in all three engines. See the [production startup audit](docs/PRODUCTION_STARTUP_COMPATIBILITY.md) and the [initial load audit](docs/BOOTSTRAP_RESILIENCE.md).
 
 Studio scripts:
 

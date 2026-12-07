@@ -21,6 +21,13 @@ type SanityQueryOptions = {
   timeoutMs?: number;
 };
 
+export class SanityTransportError extends Error {
+  constructor(cause: TypeError) {
+    super(cause.message, { cause });
+    this.name = "SanityTransportError";
+  }
+}
+
 const getSanityQueryUrl = (
   query: string,
   options: SanityQueryOptions = {}
@@ -61,7 +68,13 @@ export const fetchSanityQuery = async <T>(
   const url = getSanityQueryUrl(query, options);
 
   return withDeadline(async (signal) => {
-    const response = await fetch(url, { cache: client.requestCache, signal });
+    const response = await fetch(url, { cache: client.requestCache, signal })
+      .catch((error: unknown) => {
+        if (!signal.aborted && error instanceof TypeError) {
+          throw new SanityTransportError(error);
+        }
+        throw error;
+      });
     const payload = (await response.json()) as SanityQueryResponse<T>;
 
     if (!response.ok || payload.error) {

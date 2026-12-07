@@ -98,6 +98,45 @@ describe("carga inicial", () => {
     expect(fetch).toHaveBeenCalledTimes(2);
   });
 
+  it("usa el CDN publicado solo después de una falla de transporte de la API directa", async () => {
+    const fetch = vi.fn()
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockResolvedValueOnce(Response.json({ result: { news: [news], latestGame: null } }));
+    mockSanity(fetch);
+
+    await expect(getRouteInitialData("/")).resolves.toMatchObject({
+      news: [{ title: news.title }],
+    });
+    const urls = fetch.mock.calls.map(([input]) => new URL(input));
+    expect(urls.map(({ hostname }) => hostname)).toEqual(["test.api.sanity.io", "test.apicdn.sanity.io"]);
+    expect(urls[0].search).toBe(urls[1].search);
+    expect(urls[1].searchParams.get("perspective")).toBe("published");
+    expect(fetch.mock.calls[1][1]).toMatchObject({ cache: "no-store" });
+  });
+
+  it("no cambia de host ante una respuesta HTTP de permisos", async () => {
+    const fetch = vi.fn().mockResolvedValueOnce(Response.json(
+      { error: { message: "Forbidden" } },
+      { status: 403 },
+    ));
+    mockSanity(fetch);
+
+    await expect(getRouteInitialData("/")).rejects.toThrow("Forbidden");
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("no cambia de host si se canceló la carga de Home", async () => {
+    const controller = new AbortController();
+    const fetch = vi.fn().mockImplementation(() => {
+      controller.abort();
+      return Promise.reject(new TypeError("Failed to fetch"));
+    });
+    mockSanity(fetch);
+
+    await expect(getRouteInitialData("/", controller.signal)).rejects.toMatchObject({ name: "AbortError" });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
   it("conserva los resultados disponibles del bootstrap general", async () => {
     mockSanity(vi.fn<typeof globalThis.fetch>((input) => {
       const query = new URL(String(input)).searchParams.get("query");
