@@ -11,13 +11,13 @@ type HomeCriticalResponse = {
   latestGame?: unknown;
 };
 
-export const getHomeCriticalData = async (): Promise<{
+export const getHomeCriticalData = async (signal?: AbortSignal): Promise<{
   news: NewsItem[];
   latestGame: Game | null;
 }> => {
   const data = await fetchSanityQuery<HomeCriticalResponse>(
     HOME_CRITICAL_QUERY,
-    { client: sanityFreshClient }
+    { signal, client: sanityFreshClient }
   );
 
   return {

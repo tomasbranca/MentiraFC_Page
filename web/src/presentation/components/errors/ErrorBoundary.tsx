@@ -5,6 +5,7 @@ import ErrorFallback from "./ErrorFallback";
 
 type ErrorBoundaryProps = {
   children: ReactNode;
+  fallback?: ReactNode;
 };
 
 type ErrorBoundaryState = {
@@ -40,6 +41,7 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
     const { children } = this.props;
 
     if (hasError) {
+      if (this.props.fallback !== undefined) return this.props.fallback;
       return (
         <ErrorFallback
           title="Hubo un problema al cargar el sitio"

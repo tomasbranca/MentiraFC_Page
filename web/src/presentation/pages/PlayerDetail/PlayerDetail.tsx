@@ -202,7 +202,7 @@ const PlayerDetail = () => {
                   PARTIDOS ({year})
                 </p>
                 <p className="font-semibold text-sm sm:text-lg lg:text-base">
-                  {player.matchesPlayedThisYear ?? 0}
+                  {player.matchesPlayedThisYear ?? "—"}
                 </p>
               </div>
 
@@ -220,7 +220,7 @@ const PlayerDetail = () => {
                   GOLES ({year})
                 </p>
                 <p className="font-semibold text-sm sm:text-lg lg:text-base">
-                  {player.goalsThisYear ?? 0}
+                  {player.goalsThisYear ?? "—"}
                 </p>
               </div>
             </div>

@@ -86,6 +86,8 @@ pnpm.cmd --dir web build
 pnpm.cmd --dir web check
 ```
 
+The browser resilience suite builds the web app locally and simulates its external services. Install Chromium once with `pnpm.cmd --dir web exec playwright-core install chromium`, then run `pnpm.cmd --dir web test:e2e`. Set `CHROMIUM_PATH` to use an installed Chromium. See the [initial load audit](docs/BOOTSTRAP_RESILIENCE.md).
+
 Studio scripts:
 
 ```powershell

@@ -10,7 +10,6 @@ import {
   TikTokIcon,
 } from "../../components/icons/InlineIcons";
 import { SITE_LOGO_ASSETS } from "../../constants/assets.constants";
-import { useInitialData } from "../../context/useInitialData";
 
 const getSocialIcon = (platform: string) => {
   switch (platform) {
@@ -24,11 +23,10 @@ const getSocialIcon = (platform: string) => {
 };
 
 const Footer = () => {
-  const { initialData } = useInitialData();
   const footerSettingsQuery = useQuery({
     queryKey: queryKeys.footerSettings,
     queryFn: getFooterSettings,
-    initialData: initialData.footerSettings,
+    networkMode: "always",
     staleTime: 1000 * 60 * 5,
   });
   const settings = footerSettingsQuery.data ?? DEFAULT_FOOTER_SETTINGS;

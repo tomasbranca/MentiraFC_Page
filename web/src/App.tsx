@@ -7,6 +7,9 @@ import { fetchPublicMaintenanceSettings } from "./data/admin";
 import { queryKeys } from "./data/queryKeys";
 import { lazyWithReload } from "./lib/lazyWithReload";
 import { shouldEnableVercelAnalytics } from "./lib/analytics/shouldEnableVercelAnalytics";
+import { withDeadline } from "./lib/withDeadline";
+import { reportError } from "./lib/errors/errorLogger";
+import ErrorBoundary from "./presentation/components/errors/ErrorBoundary";
 import ErrorFallback from "./presentation/components/errors/ErrorFallback";
 import { GameProvider } from "./presentation/context/GameProvider";
 import { InitialDataProvider } from "./presentation/context/InitialDataContext";
@@ -20,29 +23,49 @@ import "./App.css";
 
 type AppProps = {
   initialData: InitialDataPayload;
+  bootstrapPathname: string;
+  isBootstrapPending: boolean;
+  retryBootstrap: () => void;
 };
 
-const Analytics = lazyWithReload(() =>
-  import("@vercel/analytics/react").then(({ Analytics }) => ({
+const Analytics = lazyWithReload(
+  () => import("@vercel/analytics/react").then(({ Analytics }) => ({
     default: Analytics,
-  }))
+  })),
+  { reload: false },
 );
-const SpeedInsights = lazyWithReload(() =>
-  import("@vercel/speed-insights/react").then(({ SpeedInsights }) => ({
+const SpeedInsights = lazyWithReload(
+  () => import("@vercel/speed-insights/react").then(({ SpeedInsights }) => ({
     default: SpeedInsights,
-  }))
+  })),
+  { reload: false },
 );
-const AppToaster = lazyWithReload(() => import("./presentation/app/AppToaster"));
+const AppToaster = lazyWithReload(
+  () => import("./presentation/app/AppToaster"),
+  { reload: false },
+);
 
-function App({ initialData }: AppProps) {
+function App({
+  initialData,
+  bootstrapPathname,
+  isBootstrapPending,
+  retryBootstrap,
+}: AppProps) {
   const { pathname } = useLocation();
   const enableAnalytics = shouldEnableVercelAnalytics();
   const [shouldLoadAnalytics, setShouldLoadAnalytics] = useState(false);
-  const hasBootstrapError = initialData.bootstrapScope === "bootstrap-error";
+  const hasBootstrapError =
+    pathname === bootstrapPathname &&
+    initialData.bootstrapScope === "bootstrap-error";
   const isStandaloneRoute = isStandaloneRoutePath(pathname);
   const maintenanceQuery = useQuery({
     queryKey: queryKeys.admin.publicMaintenance,
-    queryFn: fetchPublicMaintenanceSettings,
+    queryFn: ({ signal }) => withDeadline(
+      fetchPublicMaintenanceSettings,
+      5000,
+      "La configuración de mantenimiento no respondió",
+      signal,
+    ),
     enabled: !isStandaloneRoute,
     staleTime: 1000 * 60,
     retry: false,
@@ -52,7 +75,9 @@ function App({ initialData }: AppProps) {
 
   useEffect(() => {
     const loadDeferredStyles = () => {
-      void import("./presentation/app/nonCritical.css");
+      void import("./presentation/app/nonCritical.css").catch((error: unknown) => {
+        reportError(error, { scope: "App", action: "load_deferred_styles" });
+      });
     };
 
     if ("requestIdleCallback" in window) {
@@ -84,22 +109,27 @@ function App({ initialData }: AppProps) {
     return () => clearTimeout(timeoutId);
   }, [enableAnalytics]);
 
-  const handleBootstrapRetry = () => {
-    window.location.reload();
-  };
-
   return (
-    <InitialDataProvider initialData={initialData}>
+    <InitialDataProvider
+      initialData={initialData}
+      isBootstrapPending={isBootstrapPending && pathname === bootstrapPathname}
+    >
       {shouldLoadAnalytics && (
         <Suspense fallback={null}>
-          <Analytics />
-          <SpeedInsights />
+          <ErrorBoundary fallback={null}>
+            <Analytics />
+          </ErrorBoundary>
+          <ErrorBoundary fallback={null}>
+            <SpeedInsights />
+          </ErrorBoundary>
         </Suspense>
       )}
 
       <GameProvider>
         <Suspense fallback={null}>
-          <AppToaster />
+          <ErrorBoundary fallback={null}>
+            <AppToaster />
+          </ErrorBoundary>
         </Suspense>
         <RouteHead />
         {!isStandaloneRoute && <NavBar />}
@@ -130,7 +160,7 @@ function App({ initialData }: AppProps) {
             <ErrorFallback
               title="No pudimos cargar la pagina"
               message={initialData.bootstrapError?.message}
-              onRetry={handleBootstrapRetry}
+              onRetry={retryBootstrap}
               retryLabel="Volver a intentar"
             />
           ) : (

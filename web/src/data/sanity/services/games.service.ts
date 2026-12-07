@@ -35,15 +35,17 @@ const normalizeSanityIdParam = (id: string): string | null => {
   return SANITY_ID_PATTERN.test(value) ? value : null;
 };
 
-export const getLatestGame = async (): Promise<Game | null> => {
+export const getLatestGame = async (signal?: AbortSignal): Promise<Game | null> => {
   const data = await fetchSanityQuery(LATEST_GAME_QUERY, {
+    signal,
     client: sanityFreshClient,
   });
   return adaptGame(data);
 };
 
-export const getFinishedGames = async (): Promise<Game[]> => {
+export const getFinishedGames = async (signal?: AbortSignal): Promise<Game[]> => {
   const data = await fetchSanityQuery(FINISHED_GAMES_QUERY, {
+    signal,
     client: sanityFreshClient,
   });
   return adaptGames(data);
@@ -86,8 +88,9 @@ export const getGameById = async (id: string): Promise<Game | null> => {
   return adaptGame(data);
 };
 
-export const getFinishedTournamentGames = async (): Promise<Game[]> => {
+export const getFinishedTournamentGames = async (signal?: AbortSignal): Promise<Game[]> => {
   const data = await fetchSanityQuery(FINISHED_TOURNAMENT_GAMES_QUERY, {
+    signal,
     client: sanityFreshClient,
   });
   return adaptGames(data);

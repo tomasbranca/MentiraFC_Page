@@ -2,99 +2,65 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { resolveLazyImportWithReload } from "./lazyWithReload";
 
-const createStorageMock = () => {
-  const store = new Map<string, string>();
+const guardKey = "mentira-fc:lazy-reload";
+const chunkError = new Error("Failed to fetch dynamically imported module");
+const importFailure = () => Promise.reject(chunkError);
+const importSuccess = async () => ({ default: () => null });
 
-  return {
-    getItem: (key: string) => store.get(key) ?? null,
-    setItem: (key: string, value: string) => {
-      store.set(key, value);
-    },
-    removeItem: (key: string) => {
-      store.delete(key);
-    },
-    clear: () => {
-      store.clear();
-    },
-  };
-};
+vi.mock("./errors/errorLogger", () => ({ reportError: vi.fn() }));
 
 describe("lazyWithReload", () => {
-  const originalWindow = globalThis.window;
-  const originalSessionStorage = globalThis.sessionStorage;
+  const reload = vi.fn();
 
   beforeEach(() => {
-    const sessionStorageMock = createStorageMock();
-    const reload = vi.fn();
-
-    Object.defineProperty(globalThis, "sessionStorage", {
-      configurable: true,
-      value: sessionStorageMock,
+    const storage = new Map<string, string>();
+    vi.stubGlobal("sessionStorage", {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => storage.set(key, value),
     });
-
-    Object.defineProperty(globalThis, "window", {
-      configurable: true,
-      value: {
-        location: {
-          reload,
-        },
-      },
-    });
+    vi.stubGlobal("window", { location: { reload }, navigator: { onLine: true } });
+    reload.mockReset();
   });
 
   afterEach(() => {
-    Object.defineProperty(globalThis, "window", {
-      configurable: true,
-      value: originalWindow,
-    });
-
-    Object.defineProperty(globalThis, "sessionStorage", {
-      configurable: true,
-      value: originalSessionStorage,
-    });
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
   });
 
-  it("recarga una sola vez ante un fallo de chunk y deja la promesa pendiente", async () => {
-    const reload = vi.spyOn(window.location, "reload");
-    let settled = false;
-
-    const promise = resolveLazyImportWithReload(async () => {
-      throw new Error("Failed to fetch dynamically imported module");
-    });
-
-    promise.then(() => {
-      settled = true;
-    });
-
-    await Promise.resolve();
-
+  it("rechaza aunque la recarga solicitada no se ejecute", async () => {
+    await expect(resolveLazyImportWithReload(importFailure)).rejects.toBe(chunkError);
     expect(reload).toHaveBeenCalledTimes(1);
-    expect(sessionStorage.getItem("mentira-fc:lazy-reload")).toBe("1");
-    expect(settled).toBe(false);
+    expect(sessionStorage.getItem(guardKey)).toBe("1");
   });
 
-  it("si el fallo persiste despues del reload, propaga el error y limpia el guard", async () => {
-    sessionStorage.setItem("mentira-fc:lazy-reload", "1");
-    const reload = vi.spyOn(window.location, "reload");
-
-    await expect(
-      resolveLazyImportWithReload(async () => {
-        throw new Error("Importing a module script failed");
-      })
-    ).rejects.toThrow("Importing a module script failed");
-
+  it("mantiene el límite aunque otro chunk cargue después de recargar", async () => {
+    sessionStorage.setItem(guardKey, "1");
+    await resolveLazyImportWithReload(importSuccess);
+    await expect(resolveLazyImportWithReload(importFailure)).rejects.toBe(chunkError);
     expect(reload).not.toHaveBeenCalled();
-    expect(sessionStorage.getItem("mentira-fc:lazy-reload")).toBeNull();
+    expect(sessionStorage.getItem(guardKey)).toBe("1");
   });
 
-  it("limpia el guard cuando el import carga bien", async () => {
-    sessionStorage.setItem("mentira-fc:lazy-reload", "1");
+  it("rechaza sin recargar cuando el almacenamiento no está disponible", async () => {
+    vi.stubGlobal("sessionStorage", {
+      getItem: () => { throw new DOMException("Denied", "SecurityError"); },
+    });
+    await expect(resolveLazyImportWithReload(importFailure)).rejects.toBe(chunkError);
+    expect(reload).not.toHaveBeenCalled();
+  });
 
-    const module = await resolveLazyImportWithReload(async () => ({
-      default: () => null,
-    }));
+  it("omite la recarga para un módulo secundario", async () => {
+    await expect(resolveLazyImportWithReload(importFailure, { reload: false }))
+      .rejects.toBe(chunkError);
+    expect(reload).not.toHaveBeenCalled();
+  });
 
-    expect(typeof module.default).toBe("function");
-    expect(sessionStorage.getItem("mentira-fc:lazy-reload")).toBeNull();
+  it("rechaza un import que queda pendiente", async () => {
+    vi.useFakeTimers();
+    const assertion = expect(resolveLazyImportWithReload(() => new Promise<never>(() => {})))
+      .rejects.toMatchObject({ name: "TimeoutError" });
+    await vi.advanceTimersByTimeAsync(12000);
+    await assertion;
+    expect(reload).not.toHaveBeenCalled();
   });
 });

@@ -29,16 +29,17 @@ export const adaptCurrentAccountRow = (
   };
 };
 
-export const fetchCurrentAccount = async (): Promise<CurrentAccount | null> => {
+export const fetchCurrentAccount = async (signal?: AbortSignal): Promise<CurrentAccount | null> => {
   const supabase = getSupabaseClient();
 
   if (!supabase) {
     return null;
   }
 
-  const { data, error } = await supabase
+  const request = supabase
     .from("my_account")
-    .select("id, first_name, last_name, role, is_active")
+    .select("id, first_name, last_name, role, is_active");
+  const { data, error } = await (signal ? request.abortSignal(signal) : request)
     .maybeSingle();
 
   if (error) {

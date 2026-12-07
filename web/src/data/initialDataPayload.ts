@@ -28,7 +28,7 @@ export interface InitialDataPayload {
   currentNewsDetail?: {
     slug: string;
     newsItem: NewsItem | null;
-    suggestedNews: NewsItem[];
+    suggestedNews?: NewsItem[];
   };
   currentGalleryDetail?: {
     slug: string;
@@ -37,8 +37,8 @@ export interface InitialDataPayload {
   currentPlayerDetail?: {
     slug: string;
     player: Player | null;
-    goalsThisYear: number;
-    matchesPlayedThisYear: number;
+    goalsThisYear?: number;
+    matchesPlayedThisYear?: number;
     year: number;
   };
   currentStaffDetail?: {

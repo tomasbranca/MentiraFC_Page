@@ -27,12 +27,41 @@ type IdleWindow = Window &
 const DEFERRED_HOME_DATA_DELAY_MS = 4500;
 
 export const useHomeData = () => {
-  const { initialData } = useInitialData();
+  const { initialData, isBootstrapPending } = useInitialData();
   const queryClient = useQueryClient();
   const year = new Date().getFullYear();
+  const hasInitialHomeCriticalData =
+    initialData.news.length > 0 || initialData.latestGame !== null;
+
+  const homeCriticalQuery = useQuery({
+    queryKey: queryKeys.home.critical,
+    queryFn: async ({ signal }) => {
+      try {
+        return await getHomeCriticalData(signal);
+      } catch (error) {
+        if (signal.aborted) throw error;
+        reportError(error, {
+          page: "Home",
+          action: "refresh_home_critical_data",
+        });
+        throw error;
+      }
+    },
+    enabled: !isBootstrapPending,
+    networkMode: "always",
+    initialData: hasInitialHomeCriticalData ? initialData : undefined,
+    placeholderData: hasInitialHomeCriticalData ? initialData : undefined,
+    refetchInterval: SANITY_FRESHNESS.news.refetchInterval,
+    refetchOnMount: true,
+    staleTime: SANITY_FRESHNESS.news.staleTime,
+  });
+
+  const homeScope = initialData.bootstrapScope === "full"
+    ? "full"
+    : homeCriticalQuery.data ? "home-critical" : initialData.bootstrapScope;
   const [shouldStartDeferredHomeData, setShouldStartDeferredHomeData] =
     useState(() =>
-      initialData.bootstrapScope === "home-critical" &&
+      homeScope === "home-critical" &&
       hasCompleteDeferredHomeData(
         queryClient.getQueryData(queryKeys.home.deferred)
       )
@@ -44,7 +73,7 @@ export const useHomeData = () => {
     cachedDeferredHomeData
   );
   const initialDeferredHomeData =
-    initialData.bootstrapScope === "full" &&
+    homeScope === "full" &&
     hasCompleteDeferredHomeData(initialData)
       ? initialData
       : undefined;
@@ -52,80 +81,59 @@ export const useHomeData = () => {
   const deferredHomeQueryBehavior =
     getDeferredHomeQueryBehavior(deferredHomeSeed);
   const shouldHydrateDeferredData =
-    initialData.bootstrapScope === "full" ||
-    (initialData.bootstrapScope === "home-critical" &&
+    homeScope === "full" ||
+    (homeScope === "home-critical" &&
       (shouldStartDeferredHomeData || hasCachedDeferredHomeData));
-  const hasInitialHomeCriticalData =
-    initialData.news.length > 0 || initialData.latestGame !== null;
-
-  const homeCriticalQuery = useQuery({
-    queryKey: queryKeys.home.critical,
-    queryFn: async () => {
-      try {
-        return await getHomeCriticalData();
-      } catch (error) {
-        reportError(error, {
-          page: "Home",
-          action: "refresh_home_critical_data",
-        });
-        throw error;
-      }
-    },
-    enabled:
-      initialData.bootstrapScope !== "empty" &&
-      initialData.bootstrapScope !== "bootstrap-error",
-    initialData: hasInitialHomeCriticalData ? initialData : undefined,
-    placeholderData: hasInitialHomeCriticalData ? initialData : undefined,
-    refetchInterval: SANITY_FRESHNESS.news.refetchInterval,
-    refetchOnMount: "always",
-    staleTime: SANITY_FRESHNESS.news.staleTime,
-  });
 
   useEffect(() => {
-    if (initialData.bootstrapScope !== "home-critical") {
-      setShouldStartDeferredHomeData(false);
-      return;
-    }
-
-    if (hasCachedDeferredHomeData) {
-      setShouldStartDeferredHomeData(true);
-      return;
-    }
+    if (homeScope !== "home-critical" || hasCachedDeferredHomeData) return;
 
     const timeoutId = window.setTimeout(() => {
       setShouldStartDeferredHomeData(true);
     }, DEFERRED_HOME_DATA_DELAY_MS);
 
     return () => window.clearTimeout(timeoutId);
-  }, [hasCachedDeferredHomeData, initialData.bootstrapScope]);
+  }, [hasCachedDeferredHomeData, homeScope]);
 
   const deferredHomeQuery = useQuery({
     queryKey: queryKeys.home.deferred,
     enabled: shouldHydrateDeferredData,
-    queryFn: async () => {
-      try {
-        const [players, goalEvents, tournament, tournamentGames] =
-          await Promise.all([
-            getPlayers(),
-            getGoalEvents({ year }),
-            getTournament(),
-            getTournamentGames(),
-          ]);
+    networkMode: "always",
+    queryFn: async ({ signal }) => {
+      const [players, goalEvents, tournament, tournamentGames] =
+        await Promise.allSettled([
+          getPlayers({ signal }),
+          getGoalEvents({ year, signal }),
+          getTournament({ signal }),
+          getTournamentGames({ signal }),
+        ]);
 
-        return {
-          players,
-          goalEvents,
-          tournament,
-          tournamentGames,
-        };
-      } catch (error) {
-        reportError(error, {
+      signal.throwIfAborted();
+
+      const keepResult = <T,>(
+        result: PromiseSettledResult<T>,
+        key: readonly unknown[],
+        fallback: T,
+      ): T => {
+        if (result.status === "fulfilled") {
+          queryClient.setQueryData(key, result.value);
+          return result.value;
+        }
+        reportError(result.reason, {
           page: "Home",
           action: "load_deferred_home_data",
+          dataset: key[0],
         });
+        const cached = queryClient.getQueryData<T>(key);
+        return cached === undefined ? fallback : cached;
+      };
 
-        throw error;
-      }
+      return {
+        players: keepResult(players, queryKeys.players.all, initialData.players),
+        goalEvents: keepResult(goalEvents, queryKeys.events.goals(year), initialData.goalEvents),
+        tournament: keepResult(tournament, queryKeys.tournaments.current, initialData.tournament),
+        tournamentGames: keepResult(tournamentGames, queryKeys.games.tournamentFinished, initialData.tournamentGames),
+      };
     },
     staleTime: deferredHomeQueryBehavior.staleTime,
     refetchOnMount: deferredHomeQueryBehavior.refetchOnMount,
@@ -141,23 +149,6 @@ export const useHomeData = () => {
     : null;
 
   useEffect(() => {
-    if (!deferredHomeData) {
-      return;
-    }
-
-    queryClient.setQueryData(queryKeys.players.all, deferredHomeData.players);
-    queryClient.setQueryData(queryKeys.events.goals(year), deferredHomeData.goalEvents);
-    queryClient.setQueryData(
-      queryKeys.tournaments.current,
-      deferredHomeData.tournament
-    );
-    queryClient.setQueryData(
-      queryKeys.games.tournamentFinished,
-      deferredHomeData.tournamentGames
-    );
-  }, [deferredHomeData, queryClient, year]);
-
-  useEffect(() => {
     if (!homeCriticalQuery.data) {
       return;
     }
@@ -169,7 +160,7 @@ export const useHomeData = () => {
   }, [homeCriticalQuery.data, queryClient]);
 
   useEffect(() => {
-    if (initialData.bootstrapScope !== "home-critical") {
+    if (homeScope !== "home-critical") {
       return;
     }
 
@@ -190,7 +181,7 @@ export const useHomeData = () => {
 
     const timeoutId = window.setTimeout(prefetchNews, 250);
     return () => window.clearTimeout(timeoutId);
-  }, [initialData.bootstrapScope, queryClient]);
+  }, [homeScope, queryClient]);
 
   const homeData = useMemo(() => {
     const homeCriticalData = homeCriticalQuery.data;
@@ -206,7 +197,7 @@ export const useHomeData = () => {
   }, [deferredHomeData, homeCriticalQuery.data, initialData, year]);
 
   const isDeferredHomeLoading = isDeferredHomeDataPending(
-    initialData.bootstrapScope,
+    homeScope,
     Boolean(deferredHomeData),
     deferredHomeQuery.isError
   );
@@ -215,5 +206,8 @@ export const useHomeData = () => {
     ...homeData,
     year,
     isDeferredHomeLoading,
+    isCriticalLoading: isBootstrapPending || homeCriticalQuery.isLoading,
+    hasCriticalError: homeCriticalQuery.isError && !homeCriticalQuery.data,
+    retryCritical: () => void homeCriticalQuery.refetch(),
   };
 };

@@ -353,8 +353,8 @@ export const fetchMaintenanceSettings =
   };
 
 export const fetchPublicMaintenanceSettings =
-  async (): Promise<AdminMaintenanceSettings> => {
-    const response = await fetch(buildAdminApiPath("maintenance", { public: "1" }));
+  async (signal?: AbortSignal): Promise<AdminMaintenanceSettings> => {
+    const response = await fetch(buildAdminApiPath("maintenance", { public: "1" }), { signal });
     const payload = await response.json() as { data?: unknown };
 
     return adminMaintenanceSchema.parse(
