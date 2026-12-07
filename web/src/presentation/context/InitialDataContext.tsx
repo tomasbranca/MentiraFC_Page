@@ -1,7 +1,7 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
 import type { InitialDataPayload } from "../../data/initialDataPayload";
-import { withDeadline } from "../../lib/withDeadline";
+import { throwIfAborted, withDeadline } from "../../lib/withDeadline";
 import { queryKeys } from "../../data/queryKeys";
 import { queryClient } from "../../lib/queryClient";
 import { reportError } from "../../lib/errors/errorLogger";
@@ -59,7 +59,7 @@ export const InitialDataProvider = ({
             "../../data/getRouteInitialData"
           );
 
-          deadlineSignal.throwIfAborted();
+          throwIfAborted(deadlineSignal);
           return getRouteInitialData(ROUTES.HOME, deadlineSignal);
         }, 10000, "La precarga de Home excedió el tiempo límite", signal),
         staleTime: HOME_CRITICAL_BACKGROUND_STALE_TIME,

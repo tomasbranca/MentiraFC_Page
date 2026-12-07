@@ -9,7 +9,6 @@ import { getNewsBySlug } from "./news";
 import { getPlayerBySlug } from "./players";
 import { getStaffMemberBySlug } from "./staff";
 
-import { reportError } from "../lib/errors/errorLogger";
 import { ROUTES } from "../shared/routing";
 
 const escapeRegex = (value: string): string =>
@@ -61,17 +60,7 @@ export const getRouteInitialData = async (
   }
 
   if (normalizedPathname === ROUTES.HOME) {
-    try {
-      return await getHomeCriticalData(signal);
-    } catch (error) {
-      // Allow one retry for browser transport failures within the bootstrap budget.
-      if (!(error instanceof TypeError) || signal?.aborted) throw error;
-      reportError(error, {
-        scope: "data:getRouteInitialData",
-        action: "retry_home_transport",
-      });
-      return getHomeCriticalData(signal);
-    }
+    return getHomeCriticalData(signal);
   }
 
   if (normalizedPathname === ROUTES.NEWS) {

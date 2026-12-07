@@ -48,6 +48,30 @@ jobs:
       - name: Build
         run: pnpm --dir web build
 
+  web-e2e:
+    name: Web | E2E (${{ matrix.browser }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
+    env:
+      BROWSER_ENGINE: ${{ matrix.browser }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 10.34.1
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --dir web exec playwright-core install --with-deps "$BROWSER_ENGINE"
+      - run: pnpm --dir web test:e2e
+
   studio-quality:
     name: Studio | Lint + Build
     runs-on: ubuntu-latest

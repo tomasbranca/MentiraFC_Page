@@ -322,75 +322,17 @@ export default defineConfig(({ mode }) => {
       sourcemap: shouldUploadSentrySourcemaps
         ? "hidden"
         : shouldGenerateSourcemaps,
-      rollupOptions: {
+      // Pin the Vite 8 baseline. Tailwind 4's CSS support starts at Firefox 128.
+      target: ["chrome111", "edge111", "firefox114", "safari16.4", "ios16.4"],
+      cssTarget: ["chrome111", "firefox128", "safari16.4", "ios16.4"],
+      rolldownOptions: {
         output: {
-          manualChunks(id) {
-            const normalizedId = id.replace(/\\/g, "/");
-
-            if (id.includes("vite/preload-helper")) return "runtime";
-            if (!id.includes("node_modules")) return;
-
-            if (id.includes("@sentry")) return "sentry";
-            if (normalizedId.includes("/node_modules/@supabase/")) return "auth-vendor";
-            if (
-              normalizedId.includes("/node_modules/react-hot-toast/") ||
-              normalizedId.includes("/node_modules/goober/")
-            ) {
-              return "toast-vendor";
-            }
-            if (normalizedId.includes("/node_modules/sweetalert2/")) {
-              return "dialog-vendor";
-            }
-            if (
-              id.includes("@portabletext/editor") ||
-              id.includes("@portabletext/html") ||
-              id.includes("@portabletext/keyboard-shortcuts") ||
-              id.includes("@portabletext/markdown") ||
-              id.includes("@portabletext/patches") ||
-              id.includes("@portabletext/schema") ||
-              id.includes("@portabletext/to-html") ||
-              id.includes("@xstate/react") ||
-              id.includes("scroll-into-view-if-needed") ||
-              id.includes("xstate")
-            ) {
-              return "dashboard-editor";
-            }
-            if (
-              normalizedId.includes("/node_modules/@portabletext/react/") ||
-              normalizedId.includes("/node_modules/@portabletext/toolkit/")
-            ) {
-              return "portable-text";
-            }
-            if (
-              id.includes("@sanity") ||
-              id.includes("event-source-polyfill") ||
-              id.includes("eventsource") ||
-              id.includes("get-it") ||
-              id.includes("rxjs")
-            ) {
-              return "sanity";
-            }
-            if (id.includes("zod")) return "validation-vendor";
-            if (id.includes("react-icons")) return "icons";
-            if (id.includes("@vercel/analytics") || id.includes("@vercel/speed-insights")) {
-              return "analytics";
-            }
-            if (
-              id.includes("@tanstack/react-query") ||
-              id.includes("@tanstack/query-core")
-            ) {
-              return "query";
-            }
-            if (id.includes("react-router")) return "router";
-            if (
-              normalizedId.includes("/node_modules/react/") ||
-              normalizedId.includes("/node_modules/react-dom/") ||
-              normalizedId.includes("/node_modules/scheduler/")
-            ) {
-              return "react-vendor";
-            }
-
-            return "vendor";
+          codeSplitting: {
+            includeDependenciesRecursively: false,
+            groups: [
+              { name: "react-vendor", test: /[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/ },
+              { name: "validation-vendor", test: /[\\/]node_modules[\\/]zod[\\/]/ },
+            ],
           },
         },
       },

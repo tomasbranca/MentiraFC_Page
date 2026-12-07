@@ -10,6 +10,7 @@ const CHUNK_LOAD_ERROR_PATTERNS = [
   "loading chunk",
   "chunkloaderror",
   "error loading dynamically imported module",
+  "failed to load module script",
   "unable to preload css for",
 ];
 

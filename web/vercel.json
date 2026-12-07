@@ -15,13 +15,13 @@
       "destination": "/api/comments/[...path]"
     },
     {
-      "source": "/(.*)",
+      "source": "/((?!api(?:/|$)|assets(?:/|$)|_vercel(?:/|$)|fonts(?:/|$)|patterns(?:/|$)|sponsors(?:/|$)|[^/]*\\.[^/]+$).*)",
       "destination": "/index.html"
     }
   ],
   "headers": [
     {
-      "source": "/assets/(.*)",
+      "source": "/assets/([^/]+-[A-Za-z0-9_-]{8}\\.[A-Za-z0-9]+)",
       "headers": [
         {
           "key": "Cache-Control",

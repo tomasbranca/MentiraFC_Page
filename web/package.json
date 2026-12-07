@@ -11,7 +11,8 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm build",
-    "test:e2e": "node --test e2e/bootstrap-resilience.mjs"
+    "test:e2e": "node --test e2e/bootstrap-resilience.mjs",
+    "test:smoke": "node --test e2e/production-smoke.mjs"
   },
   "dependencies": {
     "@portabletext/editor": "^7.3.1",

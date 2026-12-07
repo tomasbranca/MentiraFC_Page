@@ -36,19 +36,19 @@
     try {
       var url = new URL(value, window.location.origin);
       if (url.origin === window.location.origin) {
-        return Boolean(trustedScriptPaths[url.pathname]);
+        return Object.prototype.hasOwnProperty.call(trustedScriptPaths, url.pathname);
       }
 
       if (
         url.origin === trustedVercelScriptOrigin &&
-        Boolean(trustedVercelScriptPaths[url.pathname])
+        Object.prototype.hasOwnProperty.call(trustedVercelScriptPaths, url.pathname)
       ) {
         return true;
       }
 
       return (
         url.origin === trustedVercelLiveScriptOrigin &&
-        Boolean(trustedVercelLiveScriptPaths[url.pathname])
+        Object.prototype.hasOwnProperty.call(trustedVercelLiveScriptPaths, url.pathname)
       );
     } catch {
       return false;

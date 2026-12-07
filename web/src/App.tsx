@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useLayoutEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useLocation } from "react-router-dom";
 
@@ -52,6 +52,11 @@ function App({
   retryBootstrap,
 }: AppProps) {
   const { pathname } = useLocation();
+
+  useLayoutEffect(() => {
+    const recovery = document.getElementById("startup-recovery");
+    if (recovery) recovery.hidden = true;
+  }, []);
   const enableAnalytics = shouldEnableVercelAnalytics();
   const [shouldLoadAnalytics, setShouldLoadAnalytics] = useState(false);
   const hasBootstrapError =
@@ -80,7 +85,8 @@ function App({
       });
     };
 
-    if ("requestIdleCallback" in window) {
+    if (typeof window.requestIdleCallback === "function" &&
+        typeof window.cancelIdleCallback === "function") {
       const idleId = window.requestIdleCallback(loadDeferredStyles);
 
       return () => window.cancelIdleCallback(idleId);
@@ -96,7 +102,8 @@ function App({
 
     const loadAnalytics = () => setShouldLoadAnalytics(true);
 
-    if ("requestIdleCallback" in window) {
+    if (typeof window.requestIdleCallback === "function" &&
+        typeof window.cancelIdleCallback === "function") {
       const idleId = window.requestIdleCallback(loadAnalytics, {
         timeout: 3000,
       });

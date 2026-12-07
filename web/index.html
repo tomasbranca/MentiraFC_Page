@@ -48,9 +48,39 @@
       content="https://mentirafc.vercel.app/og_image.png"
     />
     <title>Mentira FC | Sitio Oficial</title>
+    <style>
+      #startup-recovery {
+        position: fixed;
+        top: 0;
+        right: 0;
+        bottom: 0;
+        left: 0;
+        z-index: 10000;
+        display: grid;
+        place-content: center;
+        padding: 1.5rem;
+        background: #2f0d68;
+        color: #fff;
+        text-align: center;
+        font: 1rem/1.5 system-ui, sans-serif;
+        visibility: hidden;
+        animation: startup-reveal 0s 15s forwards;
+      }
+      #startup-recovery[data-failed] { visibility: visible; animation: none; }
+      #startup-recovery[hidden] { display: none; }
+      #startup-recovery a { color: inherit; text-decoration: underline; }
+      @keyframes startup-reveal { to { visibility: visible; } }
+    </style>
+    <noscript><style>#startup-recovery { visibility: visible; animation: none; }</style></noscript>
     <script defer src="/trusted-types-policy.js"></script>
+    <script defer src="/startup-recovery.js"></script>
   </head>
   <body class="bg-violet-50">
+    <section id="startup-recovery" aria-labelledby="startup-recovery-title">
+      <h1 id="startup-recovery-title">No pudimos iniciar Mentira FC</h1>
+      <p>Si JavaScript está desactivado, activalo para ingresar.</p>
+      <p><a id="startup-retry" href="">Volver a intentar</a></p>
+    </section>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

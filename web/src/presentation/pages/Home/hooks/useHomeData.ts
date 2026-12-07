@@ -1,3 +1,4 @@
+import { throwIfAborted } from "../../../../lib/withDeadline";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
@@ -48,6 +49,7 @@ export const useHomeData = () => {
       }
     },
     enabled: !isBootstrapPending,
+    retry: false,
     networkMode: "always",
     initialData: hasInitialHomeCriticalData ? initialData : undefined,
     placeholderData: hasInitialHomeCriticalData ? initialData : undefined,
@@ -108,7 +110,7 @@ export const useHomeData = () => {
           getTournamentGames({ signal }),
         ]);
 
-      signal.throwIfAborted();
+      throwIfAborted(signal);
 
       const keepResult = <T,>(
         result: PromiseSettledResult<T>,

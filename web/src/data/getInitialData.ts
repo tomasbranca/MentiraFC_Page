@@ -1,3 +1,4 @@
+import { throwIfAborted } from "../lib/withDeadline";
 import { getAllGames, getLatestGame, getTournamentGames } from "./games";
 import { getGoalEvents } from "./events";
 import { getGalleries } from "./galleries";
@@ -61,7 +62,7 @@ export const getInitialData = async (
   const loaded = await Promise.all(
     (Object.keys(requests) as Array<keyof typeof requests>).map(load),
   );
-  signal?.throwIfAborted();
+  throwIfAborted(signal);
   // Route queries remain responsible for missing datasets after a partial load.
   payload.bootstrapScope = loaded.every(Boolean) ? "full" : "empty";
   return payload;

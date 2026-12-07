@@ -1,14 +1,20 @@
+import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { gzipSync } from "node:zlib";
 import { after, before, describe, it } from "node:test";
-import { chromium } from "playwright-core";
+import { chromium, firefox, webkit } from "playwright-core";
 import { build, preview } from "vite";
 
 const sanityHost = "resilience-test.api.sanity.io";
 const authHost = "resilience-test.supabase.co";
-const sentryHost = "resilience-test.sentry.invalid";
+const sentryHost = "o123.ingest.sentry.io";
+const engine = process.env.BROWSER_ENGINE || "chromium";
+const browserType = { chromium, firefox, webkit }[engine];
+assert.ok(browserType, `Motor desconocido: ${engine}`);
+const startupMessage = "No pudimos iniciar Mentira FC";
 const news = {
   _id: "news-test",
   title: "Noticia de resiliencia",
@@ -17,15 +23,26 @@ const news = {
   imageUrl: "/og_image.png",
 };
 const notice = "No pudimos cargar la pagina";
-const visible = (locator, timeout = 5000) => locator.waitFor({ timeout });
+const visible = (locator, timeout = 8000) => locator.waitFor({ timeout });
 
-let outDir;
+let tempDir;
 let browser;
 let server;
 let origin;
+let entryPath;
+let securityHeaders;
+let firstDependency;
 
 before(async () => {
-  outDir = await mkdtemp(join(tmpdir(), "mentira-resilience-"));
+  tempDir = await mkdtemp(join(tmpdir(), "mentira-resilience-"));
+  const outDir = join(tempDir, "dist");
+  const cert = join(tempDir, "fixture-cert.pem");
+  const key = join(tempDir, "fixture-key.pem");
+  execFileSync("openssl", [
+    "req", "-x509", "-noenc", "-newkey", "rsa:2048", "-days", "1",
+    "-subj", "/CN=localhost", "-addext", "subjectAltName=IP:127.0.0.1",
+    "-keyout", key, "-out", cert,
+  ], { stdio: "pipe" });
   Object.assign(process.env, {
     VITE_SANITY_PROJECT_ID: "resilience-test",
     VITE_SANITY_DATASET: "fixtures",
@@ -33,30 +50,82 @@ before(async () => {
     VITE_SUPABASE_URL: `https://${authHost}`,
     VITE_SUPABASE_PUBLISHABLE_KEY: "fixture-key",
     VITE_SENTRY_DSN: `https://public@${sentryHost}/1`,
-    VITE_ENABLE_ANALYTICS: "false",
+    VITE_ENABLE_ANALYTICS: "true",
     SENTRY_AUTH_TOKEN: "",
   });
 
-  const config = { logLevel: "error", build: { outDir } };
-  await build(config);
+  const deployment = JSON.parse(await readFile(new URL("../vercel.json", import.meta.url)));
+  const globalHeaders = deployment.headers.find(({ source }) => source === "/(.*)");
+  securityHeaders = Object.fromEntries(globalHeaders.headers.map(({ key, value }) => [key, value]));
+  const { source } = deployment.rewrites.find(({ destination }) => destination === "/index.html");
+  const spaRoute = new RegExp(`^${source}$`);
+  const config = { logLevel: "error", build: { outDir, manifest: true } };
+  const built = await build(config);
+  const chunks = new Map(built.output
+    .filter((item) => item.type === "chunk")
+    .map((chunk) => [chunk.fileName, chunk]));
+  const manifest = JSON.parse(await readFile(join(outDir, ".vite/manifest.json")));
+  const entry = manifest["index.html"];
+  entryPath = `/${entry.file}`;
+  firstDependency = `/${manifest[entry.imports[0]].file}`;
+
+  const seen = new Set();
+  function inspectStartup(file, ancestors = []) {
+    assert.ok(!ancestors.includes(file), `Ciclo estático: ${[...ancestors, file].join(" → ")}`);
+    if (seen.has(file)) return 0;
+    seen.add(file);
+    const chunk = chunks.get(file);
+    assert.ok(chunk, `Módulo de entrada inexistente: ${file}`);
+    const optional = chunk.moduleIds.filter((id) =>
+      /\/node_modules\/(?:@portabletext\/editor|@sentry\/|@vercel\/(?:analytics|speed-insights))/.test(id),
+    );
+    assert.deepEqual(optional, [], `Dependencias opcionales en el arranque: ${file}`);
+    return gzipSync(chunk.code).byteLength + chunk.imports.reduce(
+      (total, dependency) => total + inspectStartup(dependency, [...ancestors, file]), 0,
+    );
+  }
+  const startupBytes = inspectStartup(entry.file);
+  assert.ok(startupBytes < 220 * 1024, `El arranque supera 220 KiB gzip: ${startupBytes} bytes`);
+
   server = await preview({
     ...config,
-    preview: { host: "127.0.0.1", port: 0 },
+    appType: "mpa",
+    preview: {
+      host: "127.0.0.1",
+      port: 0,
+      https: { key: await readFile(key), cert: await readFile(cert) },
+      headers: securityHeaders,
+    },
+    plugins: [{
+      name: "production-spa-rewrite",
+      configurePreviewServer({ middlewares }) {
+        middlewares.use((req, _res, next) => {
+          const { pathname } = new URL(req.url, "http://localhost");
+          if (spaRoute.test(pathname)) req.url = "/index.html";
+          next();
+        });
+      },
+    }],
   });
-  origin = `http://127.0.0.1:${server.httpServer.address().port}`;
-  browser = await chromium.launch({
-    executablePath: process.env.CHROMIUM_PATH || undefined,
+  origin = `https://127.0.0.1:${server.httpServer.address().port}`;
+  browser = await browserType.launch({
+    ...(engine === "chromium" && process.env.CHROMIUM_PATH
+      ? { executablePath: process.env.CHROMIUM_PATH }
+      : {}),
   });
 });
 
 after(async () => {
   await browser?.close();
   await server?.close();
-  if (outDir) await rm(outDir, { recursive: true, force: true });
+  if (tempDir) await rm(tempDir, { recursive: true, force: true });
 });
 
-async function withPage(run, { intercept, viewport, expiredSession = false } = {}) {
-  const context = await browser.newContext({ viewport });
+async function withPage(run, {
+  intercept, viewport, expiredSession = false, javaScriptEnabled = true,
+} = {}) {
+  // Only the temporary local fixture uses a self-signed certificate.
+  const context = await browser.newContext({ viewport, javaScriptEnabled, ignoreHTTPSErrors: true });
   const page = await context.newPage();
   const traffic = { documents: 0, home: 0, footer: 0, auth: 0, chunks: 0 };
   try {
@@ -90,6 +159,7 @@ async function withPage(run, { intercept, viewport, expiredSession = false } = {
 
       if (url.hostname === sentryHost) return json({ id: "fixture-event" });
       if (url.origin === origin) {
+        if (url.pathname.startsWith("/_vercel/")) return route.abort("failed");
         if (url.pathname === "/api/admin") {
           return json({ data: { enabled: false, message: "", updatedAt: null } });
         }
@@ -116,7 +186,120 @@ async function withPage(run, { intercept, viewport, expiredSession = false } = {
 const open = (page, path = "/") => page.goto(origin + path, { waitUntil: "domcontentloaded" });
 const headline = (page) => page.getByText(news.title, { exact: true }).filter({ visible: true }).first();
 
-describe("resiliencia del arranque en Chromium", { concurrency: true }, () => {
+describe(`resiliencia del arranque en ${engine}`, { concurrency: 3 }, () => {
+  it("sirve el documento con CSP de producción y conserva el montaje si fallan APIs opcionales", { timeout: 26000 }, async () => {
+    await withPage(async (page) => {
+      await page.addInitScript(() => {
+        delete AbortSignal.prototype.throwIfAborted;
+        PerformanceObserver.prototype.observe = function () {
+          throw new TypeError("fixture: unsupported PerformanceObserver option");
+        };
+      });
+
+      const response = await open(page);
+      assert.equal(response.headers()["content-security-policy"], securityHeaders["Content-Security-Policy"]);
+      await visible(headline(page));
+      assert.equal(await page.locator("#startup-recovery").isVisible(), false);
+      assert.equal(await page.locator("#startup-recovery").getAttribute("hidden"), "");
+
+      const policy = await page.evaluate(() => {
+        if (!window.trustedTypes) return null;
+        const element = document.createElement("script");
+        element.src = "/_vercel/insights/script.js";
+        try {
+          element.src = "/otro-script.js";
+          return "unexpected";
+        } catch (error) {
+          return error.name;
+        }
+      });
+      if (engine === "chromium" || policy !== null) assert.equal(policy, "TypeError");
+
+      const missing = await page.request.get(origin + "/assets/missing-AbCd1234.js", { timeout: 6000 });
+      assert.equal(missing.status(), 404);
+      assert.doesNotMatch(missing.headers()["content-type"] ?? "", /text\/html/);
+    });
+  });
+
+  it("permite reintentar si falta el módulo principal sin recargas infinitas", { timeout: 38000 }, async () => {
+    let restoreEntry = false;
+    let entryFailures = 0;
+
+    await withPage(async (page, traffic) => {
+      await page.addInitScript(() => sessionStorage.setItem("mentira-fc:lazy-reload", "1"));
+      await page.goto(origin, { waitUntil: "commit" }).catch((error) => {
+        if (!/aborted|interrupted|cancelled/i.test(String(error))) throw error;
+      });
+      await visible(page.getByRole("heading", { name: startupMessage }), 18000);
+      assert.equal(traffic.home, 0);
+      assert.ok(entryFailures >= 1);
+      assert.equal(traffic.documents, 1);
+
+      restoreEntry = true;
+      const link = page.getByRole("link", { name: "Volver a intentar" });
+      const button = await link.boundingBox();
+      assert.ok(button);
+      // Click without waiting for Playwright's navigation heuristic during reload.
+      await page.mouse.click(button.x + button.width / 2, button.y + button.height / 2);
+      await visible(headline(page));
+      assert.equal(traffic.documents, 2);
+    }, {
+      intercept: async ({ route, url }) => {
+        if (url.pathname !== entryPath || restoreEntry) return false;
+        entryFailures++;
+        await route.fulfill({ status: 404, contentType: "text/plain", body: "Not found" });
+        return true;
+      },
+    });
+  });
+
+  it("detecta una dependencia del módulo principal servida como HTML", { timeout: 24000 }, async () => {
+    await withPage(async (page, traffic) => {
+      await page.goto(origin, { waitUntil: "commit" }).catch((error) => {
+        if (!/aborted|interrupted|cancelled/i.test(String(error))) throw error;
+      });
+      await visible(page.getByRole("heading", { name: startupMessage }), 18000);
+      assert.equal(traffic.home, 0);
+      assert.ok(traffic.documents <= 2);
+    }, {
+      intercept: async ({ route, url }) => {
+        if (url.pathname !== firstDependency) return false;
+        await route.fulfill({
+          status: 200,
+          contentType: "text/html",
+          headers: { "x-content-type-options": "nosniff" },
+          body: "<!doctype html><title>Rewrite de SPA</title>",
+        });
+        return true;
+      },
+    });
+  });
+
+  it("muestra ayuda con JavaScript desactivado", { timeout: 10000 }, async () => {
+    await withPage(async (page, traffic) => {
+      await open(page);
+      await visible(page.getByRole("heading", { name: startupMessage }));
+      await visible(page.getByText("Si JavaScript está desactivado, activalo para ingresar."));
+      assert.equal(traffic.home, 0);
+    }, { javaScriptEnabled: false });
+  });
+
+  it("revela la salida aun con todos los scripts bloqueados", { timeout: 27000 }, async () => {
+    await withPage(async (page, traffic) => {
+      await page.goto(origin, { waitUntil: "commit" });
+      await visible(page.getByRole("heading", { name: startupMessage }), 23000);
+      await visible(page.getByRole("link", { name: "Volver a intentar" }));
+      assert.equal(traffic.home, 0);
+      assert.equal(traffic.documents, 1);
+    }, {
+      intercept: async ({ route, request }) => {
+        if (request.resourceType() !== "script") return false;
+        await route.abort("failed");
+        return true;
+      },
+    });
+  });
+
   it("renderiza en caché fría y red lenta mientras el footer y la sesión siguen pendientes", { timeout: 18000 }, async () => {
     await withPage(async (page, traffic) => {
       await open(page);
@@ -208,7 +391,7 @@ describe("resiliencia del arranque en Chromium", { concurrency: true }, () => {
     });
   });
 
-  it("recupera un fallo de red transitorio con un único reintento", { timeout: 10000 }, async () => {
+  it("recupera un fallo de la API directa con un único intento al CDN", { timeout: 10000 }, async () => {
     await withPage(async (page, traffic) => {
       await open(page);
       await visible(headline(page));
@@ -217,7 +400,8 @@ describe("resiliencia del arranque en Chromium", { concurrency: true }, () => {
     }, {
       viewport: { width: 820, height: 1024 },
       intercept: async ({ query, traffic, route }) => {
-        if (!query.includes('"latestGame":') || traffic.home !== 1) return false;
+        if (!query.includes('"latestGame":') ||
+            new URL(route.request().url()).hostname !== sanityHost) return false;
         await route.abort("failed");
         return true;
       },
