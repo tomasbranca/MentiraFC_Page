@@ -27,7 +27,12 @@ describe("App", () => {
               refreshAccount: async () => undefined,
             }}
           >
-            <App initialData={createBootstrapErrorPayload()} />
+            <App
+              initialData={createBootstrapErrorPayload()}
+              bootstrapPathname="/"
+              isBootstrapPending={false}
+              retryBootstrap={() => {}}
+            />
           </AuthContext.Provider>
         </QueryClientProvider>
       </MemoryRouter>

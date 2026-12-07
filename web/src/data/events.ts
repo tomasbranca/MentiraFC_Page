@@ -4,6 +4,7 @@ import type { GoalEvent } from "../types/models";
 
 type GoalEventsOptions = {
   year?: number;
+  signal?: AbortSignal;
 };
 
 export const getGoalEvents = async (

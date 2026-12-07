@@ -25,8 +25,8 @@ import type { PaginatedResult } from "../../../../shared/pagination";
 
 export type { GalleriesPageSortBy };
 
-export const getGalleries = async (): Promise<GalleryItem[]> => {
-  const data = await fetchSanityQuery(GALLERIES_QUERY);
+export const getGalleries = async (signal?: AbortSignal): Promise<GalleryItem[]> => {
+  const data = await fetchSanityQuery(GALLERIES_QUERY, { signal });
   return adaptGalleries(data);
 };
 
@@ -52,7 +52,7 @@ export const getGalleriesPage = async (
 };
 
 export const getGalleryBySlug = async (
-  slug: string
+  slug: string, signal?: AbortSignal
 ): Promise<GalleryItem | null> => {
   const normalizedSlug = normalizeSanitySlugParam(slug);
 
@@ -61,6 +61,7 @@ export const getGalleryBySlug = async (
   }
 
   const data = await fetchSanityQuery(GALLERY_BY_SLUG_QUERY, {
+    signal,
     params: { slug: normalizedSlug },
   });
   return adaptSingleGallery(data);

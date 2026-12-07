@@ -11,6 +11,8 @@ import {
 } from "./data/initialDataPayload";
 import { queryKeys } from "./data/queryKeys";
 import { queryClient } from "./lib/queryClient";
+import { reloadForChunkError } from "./lib/lazyWithReload";
+import { withDeadline } from "./lib/withDeadline";
 import { reportError } from "./lib/errors/errorLogger";
 import { sortNews } from "./presentation/utils/news.utils";
 import { startWebVitalsTracking } from "./lib/performance/reportWebVitals";
@@ -90,11 +92,18 @@ const renderShell = (node: ReactNode) => {
 
 const renderAppShell = (
   initialData: InitialDataPayload,
-  phase: "shell" | "hydrated"
+  pathname: string,
+  isPending: boolean,
+  retryBootstrap: () => void = () => void hydrateRoute(window.location.pathname),
 ) => {
   renderShell(
     <Suspense fallback={<Loader />}>
-      <App key={phase} initialData={initialData} />
+      <App
+        initialData={initialData}
+        bootstrapPathname={pathname}
+        isBootstrapPending={isPending}
+        retryBootstrap={retryBootstrap}
+      />
     </Suspense>
   );
 };
@@ -172,7 +181,10 @@ const ensureHomeLcpPreload = (
 };
 
 const preloadQueryCache = (payload: InitialDataPayload) => {
-  queryClient.setQueryData(queryKeys.footerSettings, payload.footerSettings);
+  if (payload.bootstrapScope === "home-critical") {
+    queryClient.setQueryData(queryKeys.home.critical, payload);
+    queryClient.setQueryData(queryKeys.games.latest, payload.latestGame);
+  }
 
   if (payload.bootstrapScope === "full") {
     queryClient.setQueryData(queryKeys.games.latest, payload.latestGame);
@@ -198,10 +210,6 @@ const preloadQueryCache = (payload: InitialDataPayload) => {
       queryKeys.news.bySlug(payload.currentNewsDetail.slug),
       payload.currentNewsDetail.newsItem
     );
-    queryClient.setQueryData(
-      queryKeys.news.suggested(payload.currentNewsDetail.slug),
-      payload.currentNewsDetail.suggestedNews
-    );
   }
 
   if (payload.currentGalleryDetail) {
@@ -226,35 +234,54 @@ const preloadQueryCache = (payload: InitialDataPayload) => {
   }
 };
 
-const loadRouteInitialData = async (
-  pathname: string
-): Promise<InitialDataPayload> => {
-  const { getRouteInitialData } = await import("./data/getRouteInitialData");
+const BOOTSTRAP_TIMEOUT_MS = 10000;
+let bootstrapController: AbortController | undefined;
 
-  return getRouteInitialData(pathname);
-};
+async function hydrateRoute(pathname: string) {
+  bootstrapController?.abort();
+  const controller = new AbortController();
+  bootstrapController = controller;
+  renderAppShell(EMPTY_INITIAL_DATA, pathname, true);
 
-const bootstrap = async () => {
-  startWebVitalsTracking();
-  scheduleSentryInit();
-  const pathname = window.location.pathname;
-  const routeInitialDataPromise = loadRouteInitialData(pathname);
-
-  renderAppShell(EMPTY_INITIAL_DATA, "shell");
-
+  let routeModuleLoaded = false;
   try {
-    const initialData = await routeInitialDataPromise;
+    const initialData = await withDeadline(
+      async (signal) => {
+        const { getRouteInitialData } = await import("./data/getRouteInitialData");
+        signal.throwIfAborted();
+        routeModuleLoaded = true;
+        return getRouteInitialData(pathname, signal);
+      },
+      BOOTSTRAP_TIMEOUT_MS,
+      "La carga inicial excedió el tiempo límite",
+      controller.signal,
+    );
 
-    ensureHomeLcpPreload(initialData, pathname);
+    if (controller.signal.aborted) return;
+    if (window.location.pathname === pathname) {
+      ensureHomeLcpPreload(initialData, pathname);
+    }
     preloadQueryCache(initialData);
-    renderAppShell(initialData, "hydrated");
+    renderAppShell(initialData, pathname, false);
   } catch (error) {
+    if (controller.signal.aborted) return;
     reportError(error, {
       scope: "main",
       action: "bootstrap_background_hydration",
+      online: navigator.onLine,
+      phase: routeModuleLoaded ? "route_data" : "route_module",
+      timeoutMs: BOOTSTRAP_TIMEOUT_MS,
     });
-    renderAppShell(createBootstrapErrorPayload(), "hydrated");
+    if (!routeModuleLoaded) reloadForChunkError(error);
+    renderAppShell(
+      createBootstrapErrorPayload(),
+      pathname,
+      false,
+      routeModuleLoaded ? undefined : () => window.location.reload(),
+    );
   }
-};
+}
 
-void bootstrap();
+startWebVitalsTracking();
+scheduleSentryInit();
+void hydrateRoute(window.location.pathname);

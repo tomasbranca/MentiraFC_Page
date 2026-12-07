@@ -5,8 +5,8 @@ import {
 
 import type { StaffMember } from "../types/models";
 
-export const getStaff = async (): Promise<StaffMember[]> => fetchStaff();
+export const getStaff = async ({ signal }: { signal?: AbortSignal } = {}): Promise<StaffMember[]> => fetchStaff(signal);
 
 export const getStaffMemberBySlug = async (
-  slug: string
-): Promise<StaffMember | null> => fetchStaffMemberBySlug(slug);
+  slug: string, signal?: AbortSignal
+): Promise<StaffMember | null> => fetchStaffMemberBySlug(slug, signal);

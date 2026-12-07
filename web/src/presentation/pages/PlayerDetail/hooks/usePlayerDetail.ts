@@ -12,8 +12,8 @@ import { useInitialData } from "../../../context/useInitialData";
 import type { Game, GoalEvent, Player } from "../../../../types/models";
 
 type PlayerDetailViewModel = Player & {
-  goalsThisYear: number;
-  matchesPlayedThisYear: number;
+  goalsThisYear?: number;
+  matchesPlayedThisYear?: number;
 };
 
 export const usePlayerDetail = (slug: string | undefined) => {
@@ -169,8 +169,8 @@ export const usePlayerDetail = (slug: string | undefined) => {
 
     return {
       ...playerSource,
-      goalsThisYear: detailFromInitialData?.goalsThisYear ?? 0,
-      matchesPlayedThisYear: detailFromInitialData?.matchesPlayedThisYear ?? 0,
+      goalsThisYear: detailFromInitialData?.goalsThisYear,
+      matchesPlayedThisYear: detailFromInitialData?.matchesPlayedThisYear,
     };
   }, [
     currentYear,

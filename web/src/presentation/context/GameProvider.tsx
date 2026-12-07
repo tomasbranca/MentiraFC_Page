@@ -1,4 +1,6 @@
 import { type ReactNode, useCallback } from "react";
+import { useLocation } from "react-router-dom";
+import { isStandaloneRoutePath } from "../routing/standaloneRoutes";
 import { useQuery } from "@tanstack/react-query";
 
 import { getLatestGame } from "../../data/games";
@@ -14,17 +16,18 @@ type GameProviderProps = {
 };
 
 export const GameProvider = ({ children }: GameProviderProps) => {
-  const { initialData } = useInitialData();
+  const { pathname } = useLocation();
+  const { initialData, isBootstrapPending } = useInitialData();
   const initialSnapshot = getGameProviderSnapshot(initialData);
   const canFetchLatestGame =
-    initialData.bootstrapScope !== "empty" &&
-    initialData.bootstrapScope !== "bootstrap-error";
+    !isStandaloneRoutePath(pathname) && !(pathname === "/" && isBootstrapPending);
   const latestGameQuery = useQuery({
     queryKey: queryKeys.games.latest,
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       try {
-        return await getLatestGame();
+        return await getLatestGame({ signal });
       } catch (nextError) {
+        if (signal.aborted) throw nextError;
         reportError(nextError, {
           source: "GameProvider",
           action: "refresh_latest_game",
@@ -33,14 +36,17 @@ export const GameProvider = ({ children }: GameProviderProps) => {
       }
     },
     enabled: canFetchLatestGame,
-    initialData: canFetchLatestGame ? initialSnapshot.game : undefined,
+    networkMode: "always",
+    initialData: initialSnapshot.game ?? undefined,
     refetchInterval: SANITY_FRESHNESS.latestGame.refetchInterval,
     refetchOnMount: "always",
     staleTime: SANITY_FRESHNESS.latestGame.staleTime,
   });
-  const game = latestGameQuery.data ?? initialSnapshot.game;
+  const game = latestGameQuery.data === undefined
+    ? initialSnapshot.game
+    : latestGameQuery.data;
   const loading =
-    initialSnapshot.loading ||
+    (pathname === "/" && isBootstrapPending && initialSnapshot.loading && !game) ||
     (latestGameQuery.isLoading && typeof latestGameQuery.data === "undefined");
   const error = game ? null : latestGameQuery.error;
 

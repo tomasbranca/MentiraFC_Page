@@ -461,7 +461,7 @@ Uso en web:
 
 - Query principal: `FOOTER_SETTINGS_QUERY`
 - Modelo de dominio: `FooterSettings`
-- El footer usa fallback local si Sanity no responde o falta el singleton.
+- El footer consulta Sanity de forma independiente del arranque y muestra los valores locales mientras espera, si Sanity falla o si falta el singleton. Si falla una actualización, conserva la última configuración válida en caché.
 - Sanity no guarda feature flags, mantenimiento, auth, usuarios, roles, permisos, metricas ni audit log.
 
 Relaciones actuales:

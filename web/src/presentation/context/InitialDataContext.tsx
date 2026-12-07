@@ -1,9 +1,7 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
-import {
-  createBootstrapErrorPayload,
-  type InitialDataPayload,
-} from "../../data/initialDataPayload";
+import type { InitialDataPayload } from "../../data/initialDataPayload";
+import { withDeadline } from "../../lib/withDeadline";
 import { queryKeys } from "../../data/queryKeys";
 import { queryClient } from "../../lib/queryClient";
 import { reportError } from "../../lib/errors/errorLogger";
@@ -17,22 +15,22 @@ import { InitialDataContext } from "./initialData.context";
 
 type InitialDataProviderProps = {
   initialData: InitialDataPayload;
+  isBootstrapPending?: boolean;
   children: ReactNode;
 };
 
 export const InitialDataProvider = ({
   initialData,
+  isBootstrapPending = false,
   children,
 }: InitialDataProviderProps) => {
   const { pathname } = useLocation();
-  const [data, setData] = useState<InitialDataPayload>(initialData);
-  const [isHomeCriticalLoading, setIsHomeCriticalLoading] = useState(false);
+  const [merged, setMerged] = useState<{
+    source: InitialDataPayload;
+    data: InitialDataPayload;
+  }>();
+  const data = merged?.source === initialData ? merged.data : initialData;
   const previousPathnameRef = useRef<string | null>(pathname);
-
-  useEffect(() => {
-    setData(initialData);
-    setIsHomeCriticalLoading(false);
-  }, [initialData]);
 
   useEffect(() => {
     const previousPathname = previousPathnameRef.current;
@@ -46,23 +44,24 @@ export const InitialDataProvider = ({
         previousPathname,
       })
     ) {
-      setIsHomeCriticalLoading(false);
       return;
     }
 
     let isCancelled = false;
-    setIsHomeCriticalLoading(true);
 
     queryClient
       .fetchQuery({
         queryKey: queryKeys.home.critical,
-        queryFn: async () => {
+        networkMode: "always",
+        retry: false,
+        queryFn: ({ signal }) => withDeadline(async (deadlineSignal) => {
           const { getRouteInitialData } = await import(
             "../../data/getRouteInitialData"
           );
 
-          return getRouteInitialData(ROUTES.HOME);
-        },
+          deadlineSignal.throwIfAborted();
+          return getRouteInitialData(ROUTES.HOME, deadlineSignal);
+        }, 10000, "La precarga de Home excedió el tiempo límite", signal),
         staleTime: HOME_CRITICAL_BACKGROUND_STALE_TIME,
       })
       .then((homeData) => {
@@ -70,18 +69,15 @@ export const InitialDataProvider = ({
           return;
         }
 
-        setData((previousData) =>
-          mergeHomeCriticalIntoInitialData(previousData, homeData)
-        );
-        setIsHomeCriticalLoading(false);
+        setMerged({
+          source: initialData,
+          data: mergeHomeCriticalIntoInitialData(initialData, homeData),
+        });
       })
       .catch((error) => {
         if (isCancelled) {
           return;
         }
-
-        setData(createBootstrapErrorPayload());
-        setIsHomeCriticalLoading(false);
 
         reportError(error, {
           scope: "InitialDataProvider",
@@ -92,11 +88,11 @@ export const InitialDataProvider = ({
     return () => {
       isCancelled = true;
     };
-  }, [data.bootstrapScope, data.news.length, pathname]);
+  }, [data.bootstrapScope, data.news.length, initialData, pathname]);
 
   return (
     <InitialDataContext.Provider
-      value={{ initialData: data, isHomeCriticalLoading }}
+      value={{ initialData: data, isBootstrapPending }}
     >
       {children}
     </InitialDataContext.Provider>

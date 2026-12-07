@@ -2,6 +2,7 @@ import {
   type ReactNode,
   useCallback,
   useEffect,
+  useRef,
   useState,
 } from "react";
 import type { Session, User } from "@supabase/supabase-js";
@@ -13,6 +14,7 @@ import {
   signOutFromAuth,
   subscribeToCurrentAccountChanges,
 } from "../../data/auth";
+import { withDeadline } from "../../lib/withDeadline";
 import { reportError } from "../../lib/errors/errorLogger";
 import type { AuthNotice, CurrentAccount } from "../../types/auth";
 import { AuthContext } from "./AuthContext";
@@ -30,7 +32,11 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
   const [accountError, setAccountError] = useState<string | null>(null);
   const [authNotice, setAuthNotice] = useState<AuthNotice>(null);
 
+  const accountRequest = useRef<AbortController | null>(null);
+  const currentUserId = useRef<string | undefined>(undefined);
+
   const resetAccountState = useCallback(() => {
+    accountRequest.current?.abort();
     setAccount(null);
     setIsAccountLoading(false);
     setAccountError(null);
@@ -40,70 +46,86 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
     async (notice: AuthNotice = null) => {
       setAuthNotice(notice);
 
-      const { error } = await signOutFromAuth();
+      const userId = currentUserId.current;
+      if (notice === "banned") {
+        resetAccountState();
+        setAccountError("Tu cuenta no está activa.");
+      }
 
-      if (error) {
+      try {
+        const { error } = await withDeadline(
+          signOutFromAuth,
+          8000,
+          "El cierre de sesión excedió el tiempo límite",
+        );
+        if (error) throw error;
+      } catch (error) {
         reportError(error, {
           scope: "AuthProvider",
           action: "sign_out",
         });
+      } finally {
+        if (currentUserId.current === userId) {
+          currentUserId.current = undefined;
+          setSession(null);
+          setUser(null);
+          resetAccountState();
+        }
       }
-
-      setSession(null);
-      setUser(null);
-      resetAccountState();
     },
     [resetAccountState]
   );
 
   useEffect(() => {
-    let isMounted = true;
-    const unsubscribe = onAuthSessionChange((_event, nextSession) => {
-      setSession(nextSession);
-      setUser(nextSession?.user ?? null);
-      setIsLoading(false);
+    const controller = new AbortController();
+    let receivedSessionEvent = false;
 
-      if (nextSession) {
-        setAuthNotice(null);
+    const applySession = (nextSession: Session | null) => {
+      const nextUser = nextSession?.user ?? null;
+      if (currentUserId.current !== nextUser?.id) {
+        resetAccountState();
+        currentUserId.current = nextUser?.id;
+        setIsAccountLoading(Boolean(nextUser));
       }
-    });
-
-    void getCurrentAuthSession()
-      .then(({ session: currentSession, error }) => {
-        if (!isMounted) return;
-
-        if (error) {
-          reportError(error, {
-            scope: "AuthProvider",
-            action: "get_session",
-          });
-        }
-
-        setSession(currentSession);
-        setUser(currentSession?.user ?? null);
-        setIsLoading(false);
-      })
-      .catch((error: unknown) => {
-        if (!isMounted) return;
-
-        reportError(error, {
-          scope: "AuthProvider",
-          action: "get_session_unexpected",
-        });
-        setSession(null);
-        setUser(null);
-        setIsLoading(false);
-      });
-
-    if (!unsubscribe) {
+      setSession(nextSession);
+      setUser(nextUser);
       setIsLoading(false);
+    };
+
+    let unsubscribe: (() => void) | null = null;
+    try {
+      unsubscribe = onAuthSessionChange((_event, nextSession) => {
+        if (controller.signal.aborted) return;
+        receivedSessionEvent = true;
+        applySession(nextSession);
+        if (nextSession) setAuthNotice(null);
+      });
+    } catch (error) {
+      reportError(error, { scope: "AuthProvider", action: "subscribe_session" });
     }
 
+    void withDeadline(
+      getCurrentAuthSession,
+      8000,
+      "La sesión inicial excedió el tiempo límite",
+      controller.signal,
+    )
+      .then(({ session: currentSession, error }) => {
+        if (controller.signal.aborted || receivedSessionEvent) return;
+        if (error) throw error;
+        applySession(currentSession);
+      })
+      .catch((error: unknown) => {
+        if (controller.signal.aborted || receivedSessionEvent) return;
+        reportError(error, { scope: "AuthProvider", action: "get_session" });
+        applySession(null);
+      });
+
     return () => {
-      isMounted = false;
+      controller.abort();
       unsubscribe?.();
     };
-  }, []);
+  }, [resetAccountState]);
 
   const refreshAccount = useCallback(async () => {
     if (!user) {
@@ -111,11 +133,21 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
       return;
     }
 
+    if (currentUserId.current !== user.id) return;
+    accountRequest.current?.abort();
+    const controller = new AbortController();
+    accountRequest.current = controller;
     setIsAccountLoading(true);
     setAccountError(null);
 
     try {
-      const nextAccount = await fetchCurrentAccount();
+      const nextAccount = await withDeadline(
+        fetchCurrentAccount,
+        8000,
+        "La cuenta no respondió a tiempo",
+        controller.signal,
+      );
+      if (controller.signal.aborted) return;
 
       if (!nextAccount) {
         setAccount(null);
@@ -123,12 +155,14 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
         return;
       }
 
-      setAccount(nextAccount);
-
       if (!nextAccount.isActive) {
         await performSignOut("banned");
+        return;
       }
+
+      setAccount(nextAccount);
     } catch (error) {
+      if (controller.signal.aborted) return;
       reportError(error, {
         scope: "AuthProvider",
         action: "fetch_current_account",
@@ -136,7 +170,7 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
       setAccount(null);
       setAccountError("No pudimos cargar los datos de tu cuenta.");
     } finally {
-      setIsAccountLoading(false);
+      if (!controller.signal.aborted) setIsAccountLoading(false);
     }
   }, [performSignOut, resetAccountState, user]);
 
@@ -147,6 +181,7 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
     }
 
     void refreshAccount();
+    return () => accountRequest.current?.abort();
   }, [refreshAccount, resetAccountState, user]);
 
   useEffect(() => {
@@ -155,6 +190,7 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
     }
 
     return subscribeToCurrentAccountChanges(user.id, (isActive) => {
+      if (currentUserId.current !== user.id) return;
       if (isActive === false) {
         void performSignOut("banned");
         return;

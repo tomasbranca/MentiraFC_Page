@@ -30,8 +30,9 @@ const MIN_RESULTS = 3;
 
 export type { NewsPageSortBy };
 
-export const getNews = async (): Promise<NewsItem[]> => {
+export const getNews = async (signal?: AbortSignal): Promise<NewsItem[]> => {
   const data = await fetchSanityQuery(NEWS_QUERY, {
+    signal,
     client: sanityFreshClient,
   });
   return adaptNews(data);
@@ -59,7 +60,7 @@ export const getNewsPage = async (
   );
 };
 
-export const getNewsBySlug = async (slug: string): Promise<NewsItem | null> => {
+export const getNewsBySlug = async (slug: string, signal?: AbortSignal): Promise<NewsItem | null> => {
   const normalizedSlug = normalizeSanitySlugParam(slug);
 
   if (!normalizedSlug) {
@@ -67,6 +68,7 @@ export const getNewsBySlug = async (slug: string): Promise<NewsItem | null> => {
   }
 
   const data = await fetchSanityQuery(NEWS_BY_SLUG_QUERY, {
+    signal,
     client: sanityFreshClient,
     params: { slug: normalizedSlug },
   });

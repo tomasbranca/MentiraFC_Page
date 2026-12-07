@@ -2,54 +2,47 @@ import { Suspense } from "react";
 import Game from "../../features/main/Game/Game";
 import LatestNews from "../../features/main/LatestNews/LatestNews";
 import ErrorFallback from "../../components/errors/ErrorFallback";
-import Loader from "../../components/Loader/Loader";
+import ErrorBoundary from "../../components/errors/ErrorBoundary";
 import { useGame } from "../../context/useGame";
-import { useInitialData } from "../../context/useInitialData";
 import { lazyWithReload } from "../../../lib/lazyWithReload";
 import {
+  MoreNewsSkeleton,
   TableWidgetSkeleton,
   TopScorersSkeleton,
 } from "../../components/Skeletons/SectionSkeletons";
 import { useHomeData } from "./hooks/useHomeData";
 
 const TopScorers = lazyWithReload(
-  () => import("../../features/main/TopScorers/TopScorers")
+  () => import("../../features/main/TopScorers/TopScorers"),
+  { reload: false }
 );
 const TableWidget = lazyWithReload(
-  () => import("../../features/main/TableWidget/TableWidget")
+  () => import("../../features/main/TableWidget/TableWidget"),
+  { reload: false }
 );
 
 const Home = () => {
-  const { initialData, isHomeCriticalLoading } = useInitialData();
   const { game, loading: gameLoading } = useGame();
-  const { news, topScorers, tournament, isDeferredHomeLoading } = useHomeData();
+  const {
+    news, topScorers, tournament, isDeferredHomeLoading,
+    isCriticalLoading, hasCriticalError, retryCritical,
+  } = useHomeData();
 
-  const isHomeLoading =
-    initialData.bootstrapScope === "empty" || isHomeCriticalLoading;
   const hasDeferredHomeSections =
     topScorers.some((player) => player.goals > 0) || Boolean(tournament);
   const showDeferredHomeGrid =
     isDeferredHomeLoading || hasDeferredHomeSections;
 
-  if (initialData.bootstrapScope === "bootstrap-error") {
-    return (
-      <ErrorFallback
-        title="No pudimos cargar la pagina"
-        message={initialData.bootstrapError?.message}
-        onRetry={() => window.location.reload()}
-        retryLabel="Volver a intentar"
-      />
-    );
-  }
-
-  if (isHomeLoading) {
-    return <Loader />;
-  }
-
   return (
     <>
       <div className="bg-violet-900 text-violet-50">
-        <LatestNews news={news} />
+        {hasCriticalError && news.length === 0 ? (
+          <ErrorFallback title="No pudimos cargar las noticias" onRetry={retryCritical} />
+        ) : isCriticalLoading && news.length === 0 ? (
+          <MoreNewsSkeleton />
+        ) : (
+          <LatestNews news={news} />
+        )}
       </div>
 
       <Game game={game} loading={gameLoading} />
@@ -64,10 +57,14 @@ const Home = () => {
           ) : (
             <>
               <Suspense fallback={<TopScorersSkeleton />}>
-                <TopScorers players={topScorers} />
+                <ErrorBoundary fallback={null}>
+                  <TopScorers players={topScorers} />
+                </ErrorBoundary>
               </Suspense>
               <Suspense fallback={<TableWidgetSkeleton />}>
-                <TableWidget table={tournament} />
+                <ErrorBoundary fallback={null}>
+                  <TableWidget table={tournament} />
+                </ErrorBoundary>
               </Suspense>
             </>
           )}

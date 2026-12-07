@@ -10,14 +10,14 @@ import type { PaginatedResult } from "../../shared/pagination";
 import type { SanityPageOptions } from "./sanity/pagination";
 import type { NewsItem, NewsListItem } from "../types/models";
 
-export const getNews = async (): Promise<NewsItem[]> => fetchNews();
+export const getNews = async ({ signal }: { signal?: AbortSignal } = {}): Promise<NewsItem[]> => fetchNews(signal);
 
 export const getNewsPage = async (
   options?: SanityPageOptions<NewsPageSortBy>
 ): Promise<PaginatedResult<NewsListItem>> => fetchNewsPage(options);
 
-export const getNewsBySlug = async (slug: string): Promise<NewsItem | null> =>
-  fetchNewsBySlug(slug);
+export const getNewsBySlug = async (slug: string, signal?: AbortSignal): Promise<NewsItem | null> =>
+  fetchNewsBySlug(slug, signal);
 
 export const getSuggestedNews = async (
   currentSlug: string

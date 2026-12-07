@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import ErrorBoundary from "../../../components/errors/ErrorBoundary";
 import { lazyWithReload } from "../../../../lib/lazyWithReload";
 import { MoreNewsSkeleton } from "../../../components/Skeletons/SectionSkeletons";
 
@@ -6,7 +7,7 @@ import Carousel from "./Carousel/Carousel";
 import { splitNews } from "./latestNews.utils";
 import type { NewsItem } from "../../../../types/models";
 
-const MoreNews = lazyWithReload(() => import("./MoreNews"));
+const MoreNews = lazyWithReload(() => import("./MoreNews"), { reload: false });
 
 type LatestNewsProps = {
   news?: NewsItem[];
@@ -25,7 +26,9 @@ const LatestNews = ({ news = [] }: LatestNewsProps) => {
       </div>
 
       <Suspense fallback={<MoreNewsSkeleton />}>
-        <MoreNews news={otherNews} />
+        <ErrorBoundary fallback={null}>
+          <MoreNews news={otherNews} />
+        </ErrorBoundary>
       </Suspense>
     </section>
   );

@@ -5,7 +5,7 @@ import {
 
 import type { Player } from "../types/models";
 
-export const getPlayers = async (): Promise<Player[]> => fetchPlayers();
+export const getPlayers = async ({ signal }: { signal?: AbortSignal } = {}): Promise<Player[]> => fetchPlayers(signal);
 
-export const getPlayerBySlug = async (slug: string): Promise<Player | null> =>
-  fetchPlayerBySlug(slug);
+export const getPlayerBySlug = async (slug: string, signal?: AbortSignal): Promise<Player | null> =>
+  fetchPlayerBySlug(slug, signal);

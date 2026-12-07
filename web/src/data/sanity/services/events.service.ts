@@ -10,6 +10,7 @@ import type { GoalEvent } from "../../../types/models";
 
 type GoalEventsOptions = {
   year?: number;
+  signal?: AbortSignal;
 };
 
 const getYearRange = (year: number) => ({
@@ -24,10 +25,12 @@ export const getGoalEvents = async (
   const data = year
     ? await fetchSanityQuery(GOAL_EVENTS_BY_YEAR_QUERY, {
         client: sanityFreshClient,
+        signal: options.signal,
         params: getYearRange(year),
       })
     : await fetchSanityQuery(GOAL_EVENTS_QUERY, {
         client: sanityFreshClient,
+        signal: options.signal,
       });
 
   return adaptGoalEvents(data);

@@ -1,4 +1,6 @@
 import { lazy, type ComponentType } from "react";
+import { reportError } from "./errors/errorLogger";
+import { withDeadline } from "./withDeadline";
 
 const RELOAD_GUARD_KEY = "mentira-fc:lazy-reload";
 
@@ -8,6 +10,7 @@ const CHUNK_LOAD_ERROR_PATTERNS = [
   "loading chunk",
   "chunkloaderror",
   "error loading dynamically imported module",
+  "unable to preload css for",
 ];
 
 const getErrorMessage = (error: unknown) => {
@@ -26,48 +29,45 @@ const shouldReloadForChunkError = (error: unknown) => {
   );
 };
 
-const hasPendingReload = () => sessionStorage.getItem(RELOAD_GUARD_KEY) === "1";
+// Keep the guard for the whole tab session. Other successful chunks may
+// finish before the chunk that caused the previous document to reload.
+const tryReload = () => {
+  if (typeof window === "undefined" || window.navigator?.onLine === false) return;
 
-const markPendingReload = () => {
-  sessionStorage.setItem(RELOAD_GUARD_KEY, "1");
+  try {
+    if (sessionStorage.getItem(RELOAD_GUARD_KEY) === "1") return;
+    sessionStorage.setItem(RELOAD_GUARD_KEY, "1");
+    window.location.reload();
+  } catch (error) {
+    reportError(error, { scope: "lazyWithReload", action: "reload_unavailable" });
+  }
 };
 
-// React.lazy's public type is intentionally ComponentType<any>; keep the any
-// contained here so lazy-loaded components retain their own prop types.
+export const reloadForChunkError = (error: unknown) => {
+  if (shouldReloadForChunkError(error)) tryReload();
+};
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type LazyComponent = ComponentType<any>;
-
-type LazyModule<TComponent extends LazyComponent> = {
-  default: TComponent;
-};
-
-export const clearLazyReloadGuard = () => {
-  sessionStorage.removeItem(RELOAD_GUARD_KEY);
-};
+type LazyModule<TComponent extends LazyComponent> = { default: TComponent };
+type LazyOptions = { reload?: boolean };
 
 export const resolveLazyImportWithReload = async <
   TComponent extends LazyComponent,
   T extends LazyModule<TComponent>,
 >(
-  importer: () => Promise<T>
+  importer: () => Promise<T>,
+  { reload = true }: LazyOptions = {},
 ) => {
   try {
-    const module = await importer();
-    clearLazyReloadGuard();
-
-    return module;
+    return await withDeadline(importer, 12000, "El módulo no respondió a tiempo");
   } catch (error) {
-    if (typeof window !== "undefined" && shouldReloadForChunkError(error)) {
-      if (!hasPendingReload()) {
-        markPendingReload();
-        window.location.reload();
-
-        return new Promise<T>(() => {});
-      }
-
-      clearLazyReloadGuard();
-    }
-
+    const chunkFailure = shouldReloadForChunkError(error);
+    reportError(error, {
+      scope: "lazyWithReload",
+      action: chunkFailure ? "chunk_load_failed" : "module_load_failed",
+    });
+    if (reload && chunkFailure) tryReload();
     throw error;
   }
 };
@@ -76,5 +76,6 @@ export const lazyWithReload = <
   TComponent extends LazyComponent,
   T extends LazyModule<TComponent>,
 >(
-  importer: () => Promise<T>
-) => lazy(() => resolveLazyImportWithReload(importer));
+  importer: () => Promise<T>,
+  options?: LazyOptions,
+) => lazy(() => resolveLazyImportWithReload(importer, options));

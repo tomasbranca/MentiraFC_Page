@@ -3,7 +3,7 @@ import type { InitialDataPayload } from "../../data/getInitialData";
 
 export type InitialDataContextValue = {
   initialData: InitialDataPayload;
-  isHomeCriticalLoading: boolean;
+  isBootstrapPending: boolean;
 };
 
 export const InitialDataContext =

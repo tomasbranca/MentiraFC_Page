@@ -1,3 +1,5 @@
+import { withDeadline } from "../../lib/withDeadline";
+
 import {
   resolveSanityReadClient,
   type SanityReadClient,
@@ -15,6 +17,8 @@ type SanityQueryOptions = {
   params?: Record<string, string | number | boolean>;
   client?: SanityReadClient;
   useCdn?: boolean;
+  signal?: AbortSignal;
+  timeoutMs?: number;
 };
 
 const getSanityQueryUrl = (
@@ -54,22 +58,24 @@ export const fetchSanityQuery = async <T>(
   options?: SanityQueryOptions
 ): Promise<T> => {
   const client = resolveSanityReadClient(options);
-  const response = await fetch(getSanityQueryUrl(query, options), {
-    cache: client.requestCache,
-  });
-  const payload = (await response.json()) as SanityQueryResponse<T>;
+  const url = getSanityQueryUrl(query, options);
 
-  if (!response.ok || payload.error) {
-    throw new Error(
-      payload.error?.description ??
-        payload.error?.message ??
-        `Sanity query failed with status ${response.status}`
-    );
-  }
+  return withDeadline(async (signal) => {
+    const response = await fetch(url, { cache: client.requestCache, signal });
+    const payload = (await response.json()) as SanityQueryResponse<T>;
 
-  if (typeof payload.result === "undefined") {
-    throw new Error("Sanity query returned no result");
-  }
+    if (!response.ok || payload.error) {
+      throw new Error(
+        payload.error?.description ??
+          payload.error?.message ??
+          `Sanity query failed with status ${response.status}`
+      );
+    }
 
-  return payload.result;
+    if (typeof payload.result === "undefined") {
+      throw new Error("Sanity query returned no result");
+    }
+
+    return payload.result;
+  }, options?.timeoutMs ?? 8000, "Sanity no respondió a tiempo", options?.signal);
 };
