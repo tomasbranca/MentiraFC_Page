@@ -4,7 +4,6 @@ import {
   SITE_LOGO_SIZES,
   SITE_LOGO_SRC_SET,
 } from "../../constants/assets.constants";
-import { GameWidgetSkeleton } from "../Skeletons/SectionSkeletons";
 
 import {
   isFinishedGameState,
@@ -46,7 +45,8 @@ const GameWidget = ({ compact = false }: GameWidgetProps) => {
   const timeLeft = useCountdown(game?.date, isUpcoming);
 
   if (visualState === "skeleton") {
-    return <GameWidgetSkeleton compact={compact} />;
+    // Reserve the score's space without interrupting navigation with another loading indicator.
+    return <div aria-hidden="true" className={compact ? "h-12 w-40" : "h-16 w-64"} />;
   }
 
   if (error) {

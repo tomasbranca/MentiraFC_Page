@@ -11,25 +11,39 @@ const MoreNews = lazyWithReload(() => import("./MoreNews"), { reload: false });
 
 type LatestNewsProps = {
   news?: NewsItem[];
+  loading?: boolean;
 };
 
-const LatestNews = ({ news = [] }: LatestNewsProps) => {
-  if (!news.length) return null;
+const LatestNews = ({ news = [], loading = false }: LatestNewsProps) => {
+  if (!news.length && !loading) return null;
 
   const { carouselNews, otherNews } = splitNews(news);
 
   return (
     <section className="bg-violet-900 text-violet-50">
-      {/* Carousel */}
       <div className="pt-2 px-0 sm:px-2">
-        <Carousel items={carouselNews} />
+        {carouselNews.length > 0 ? (
+          <Carousel items={carouselNews} />
+        ) : (
+          <div className="carousel-wrapper grid w-full place-items-center bg-linear-to-br from-violet-950 via-violet-950 to-violet-900">
+            <p role="status" className="flex items-center gap-2 font-medium text-violet-100">
+              <span
+                aria-hidden="true"
+                className="size-3.5 rounded-full border-2 border-violet-200/30 border-t-violet-100 motion-safe:animate-spin"
+              />
+              Cargando noticias…
+            </p>
+          </div>
+        )}
       </div>
 
-      <Suspense fallback={<MoreNewsSkeleton />}>
-        <ErrorBoundary fallback={null}>
-          <MoreNews news={otherNews} />
-        </ErrorBoundary>
-      </Suspense>
+      {otherNews.length > 0 && (
+        <Suspense fallback={<MoreNewsSkeleton count={otherNews.length} />}>
+          <ErrorBoundary fallback={null}>
+            <MoreNews news={otherNews} />
+          </ErrorBoundary>
+        </Suspense>
+      )}
     </section>
   );
 };

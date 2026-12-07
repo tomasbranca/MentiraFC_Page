@@ -148,6 +148,46 @@ describe("resiliencia del arranque en Chromium", { concurrency: true }, () => {
     });
   });
 
+  it("reserva el espacio del carrusel y mantiene el menú usable en móvil", { timeout: 12000 }, async () => {
+    let releaseNews;
+    const pendingNews = new Promise((resolve) => { releaseNews = resolve; });
+
+    await withPage(async (page) => {
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await open(page);
+
+      const loading = page.getByRole("status").filter({ hasText: "Cargando noticias" });
+      await visible(loading);
+      const carousel = page.locator(".carousel-wrapper");
+      const placeholder = await carousel.boundingBox();
+      const header = await page.locator("header").boundingBox();
+      assert.ok(placeholder.y - (header.y + header.height) <= 8);
+      assert.equal(await loading.locator("span").evaluate((indicator) =>
+        getComputedStyle(indicator).animationName), "none");
+      assert.equal(await page.getByLabel("Cargando más noticias").count(), 0);
+
+      await page.getByRole("button", { name: "Abrir menú" }).click();
+      await visible(page.locator(".mobile-menu.open"));
+      await page.getByRole("button", { name: "Cerrar menú" }).click();
+
+      releaseNews();
+      await visible(headline(page));
+      const loaded = await carousel.boundingBox();
+      assert.equal(loaded.y, placeholder.y);
+      assert.equal(loaded.height, placeholder.height);
+      assert.equal(await loading.count(), 0);
+      assert.equal(await page.getByLabel("Cargando más noticias").count(), 0);
+    }, {
+      viewport: { width: 390, height: 844 },
+      intercept: async ({ query, json }) => {
+        if (!query.includes('"latestGame":')) return false;
+        await pendingNews;
+        await json({ result: { news: [news], latestGame: null } });
+        return true;
+      },
+    });
+  });
+
   it("termina una consulta crítica pendiente y permite recuperar Home en el mismo documento", { timeout: 18000 }, async () => {
     await withPage(async (page, traffic) => {
       const reportedTimeout = page.waitForRequest((request) =>

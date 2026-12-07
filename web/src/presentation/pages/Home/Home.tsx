@@ -6,7 +6,6 @@ import ErrorBoundary from "../../components/errors/ErrorBoundary";
 import { useGame } from "../../context/useGame";
 import { lazyWithReload } from "../../../lib/lazyWithReload";
 import {
-  MoreNewsSkeleton,
   TableWidgetSkeleton,
   TopScorersSkeleton,
 } from "../../components/Skeletons/SectionSkeletons";
@@ -38,10 +37,8 @@ const Home = () => {
       <div className="bg-violet-900 text-violet-50">
         {hasCriticalError && news.length === 0 ? (
           <ErrorFallback title="No pudimos cargar las noticias" onRetry={retryCritical} />
-        ) : isCriticalLoading && news.length === 0 ? (
-          <MoreNewsSkeleton />
         ) : (
-          <LatestNews news={news} />
+          <LatestNews news={news} loading={isCriticalLoading} />
         )}
       </div>
 
