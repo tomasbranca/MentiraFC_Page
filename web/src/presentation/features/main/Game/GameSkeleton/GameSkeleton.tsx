@@ -1,30 +1,16 @@
-const GameSkeleton = () => {
-  return (
-    <div
-      className="bg-linear-to-r from-neutral-900 via-neutral-800 to-neutral-900
-      p-6 mb-4 flex items-center justify-center gap-8
-      border-t-2 border-violet-700 animate-pulse"
-    >
-      {/* Local */}
-      <div className="w-40 flex flex-col items-center gap-3">
-        <div className="w-32 h-32 bg-neutral-700 rounded-full" />
-        <div className="w-24 h-4 bg-neutral-700 rounded" />
-      </div>
+const GameSkeleton = () => (
+  <section className="border-t-2 border-violet-700 bg-linear-to-r from-neutral-900 via-neutral-800 to-neutral-900 px-4 py-12 sm:px-6 sm:py-8 lg:px-10">
+    <p role="status" className="sr-only">Cargando partido</p>
 
-      {/* Centro */}
-      <div className="flex flex-col items-center gap-4 px-6 w-2xl">
-        <div className="w-40 h-6 bg-neutral-700 rounded" />
-        <div className="w-56 h-4 bg-neutral-700 rounded" />
-        <div className="w-32 h-10 bg-neutral-700 rounded mt-4" />
+    <div aria-hidden="true" className="mx-auto flex max-w-6xl items-center justify-between">
+      <div className="size-24 shrink-0 rounded-full bg-white/5 md:size-32 xl:size-36" />
+      <div className="flex w-[30%] flex-col items-center gap-3">
+        <div className="h-3 w-4/5 max-w-24 rounded-full bg-white/10" />
+        <div className="h-6 w-1/2 max-w-12 rounded-md bg-white/5" />
       </div>
-
-      {/* Rival */}
-      <div className="w-40 flex flex-col items-center gap-3">
-        <div className="w-32 h-32 bg-neutral-700 rounded-full" />
-        <div className="w-24 h-4 bg-neutral-700 rounded" />
-      </div>
+      <div className="size-24 shrink-0 rounded-full bg-white/5 md:size-32 xl:size-36" />
     </div>
-  );
-};
+  </section>
+);
 
 export default GameSkeleton;
